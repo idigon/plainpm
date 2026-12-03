@@ -472,11 +472,28 @@ def fmt_start(task: dict) -> str:
 MAX_UPDATE_LEN = 60
 
 
+MORE_SUFFIX_RE = re.compile(r"\s\(\+\d+ more\)$")
+MD_LINK_RE = re.compile(r"\[([^\]]*)\]\([^)]*\)")
+
+
 def fmt_latest_update(task: dict) -> str:
+    """Shorten the latest update for a table cell.
+
+    The "(+N more)" suffix is kept whole, outside the length budget, so
+    truncation never hides that there are more updates for that date. When the
+    text must be cut, markdown links are reduced to their labels first so a cut
+    can't leave a half-open `[label](url` behind.
+    """
     update = task.get("_latest_update") or ""
-    if len(update) > MAX_UPDATE_LEN:
-        update = update[:MAX_UPDATE_LEN - 3] + "..."
-    return update or "—"
+    if len(update) <= MAX_UPDATE_LEN:
+        return update or "—"
+    m = MORE_SUFFIX_RE.search(update)
+    suffix = m.group(0) if m else ""
+    body = update[:m.start()] if m else update
+    body = MD_LINK_RE.sub(r"\1", body)
+    if len(body) > MAX_UPDATE_LEN:
+        body = body[:MAX_UPDATE_LEN - 3].rstrip() + "..."
+    return body + suffix
 
 
 # --- Project / stream schedule, health, and progress ---
