@@ -26,6 +26,7 @@ data/
 │   └── _index.md
 ├── tasks/
 ├── team/
+├── contacts/
 ├── meetings/
 │   ├── transcripts/
 │   ├── notes/
@@ -42,6 +43,7 @@ Then inform the user:
 
 1. Read `CLAUDE.md` for conventions (file locations, date format, notes rules).
 2. List existing areas under `data/meetings/areas/` and existing projects under `data/projects/` to match the user's target.
+3. Read `data/team/*.md` and `data/contacts/*.md` (if it exists) to recognize the people the note mentions.
 
 ### Step 2 — Parse the input
 
@@ -55,6 +57,7 @@ Extract from the user's description:
   - If no context is given, ask the user where the note should go.
 - **Tags**: extract if mentioned, otherwise leave empty
 - **Links**: extract if URLs are mentioned
+- **People**: external people the note is meaningfully about. Match them to contacts by `full_name`, `first_name`, or `aliases` (team members win when a name matches both). For anyone who matches no team member or contact, offer to create a contact stub — same flow as **Discover new contacts** in `/process-meeting`. Never create a contact without approval.
 
 ### Step 3 — Determine the note location
 
@@ -78,6 +81,7 @@ Use `templates/note.md` as the base. Fill in:
 - `stream`: stream slug if this is a stream note; otherwise leave blank
 - `tags`: any tags extracted from the input
 - `links`: any links extracted from the input
+- `people`: slugs of the contacts the note is about (e.g. `people: [maria-lopez]`), or `[]`
 
 For the body:
 - **Title**: use the extracted title
@@ -92,6 +96,7 @@ After creating the note, check if the content warrants an update entry on the pa
 - Follow the same approval flow as in `/process-meeting`: show the existing latest update, propose the new one, and ask the user to approve, edit, replace, or skip.
 - Format: `- YYYY-MM-DD: <summary> (source: [note title](relative-path-to-note))`
 - Follow **Same-Day Updates** conventions from `CLAUDE.md`.
+- If the note records something worth remembering about a contact (new role, preference, background), propose a dated line for that contact's `## Notes` in the same approval list. If it shows a contact delivered what an open task is `waiting_on`, propose removing them from that task's `waiting_on`.
 
 ### Step 6 — If the note creates action items
 
@@ -109,7 +114,7 @@ If the user's note content includes action items or tasks that need doing:
 
 ### Step 8 — Validate
 
-Run `python scripts/dashboard.py check`. If it reports errors or warnings in any file you created or changed (the note, any new tasks or areas, updated entities), fix them before finishing (ask the user when a fix needs a decision). Don't touch other files — if the check reports issues elsewhere, just mention how many and suggest `/check`.
+Run `python scripts/dashboard.py check`. If it reports errors or warnings in any file you created or changed (the note, any new tasks, areas, or contacts, updated entities), fix them before finishing (ask the user when a fix needs a decision). Don't touch other files — if the check reports issues elsewhere, just mention how many and suggest `/check`.
 
 ### If anything is ambiguous:
 - Ask the user to clarify before creating the file

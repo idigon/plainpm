@@ -2,7 +2,7 @@
 
 ## Data Directory
 
-All user data (projects, team, meetings, reports) lives in the `data/` subdirectory. This separation keeps framework files (scripts, templates, prompts, agent configs) apart from personal data, so the framework repo can be shared on GitHub without exposing private information.
+All user data (projects, team, contacts, meetings, reports) lives in the `data/` subdirectory. This separation keeps framework files (scripts, templates, prompts, agent configs) apart from personal data, so the framework repo can be shared on GitHub without exposing private information.
 
 **Setup options:**
 - **Gitignore** (default) — `data/` is listed in `.gitignore`, so it won't be pushed to the shared repo. Use a separate backup method for your data.
@@ -27,7 +27,49 @@ Below the front matter, a `## Notes` section holds freeform comments about the p
 
 **Self-references**: phrases like "me", "my", "myself", "I" in owner context should resolve to the current user. In solo mode, that's the only team member. In team mode, the agent looks for the team member with `self: true` in their front matter. If no member has `self: true`, ask the user to clarify.
 
-**External people** (clients, vendors, stakeholders not in `data/team/`) are NOT tracked as task owners. Their action items appear in meeting notes only — never create task files for them.
+**External people** (clients, vendors, stakeholders not in `data/team/`) are NOT tracked as task owners. Their action items appear in meeting notes only — never create task files for them. You can still record them as **contacts** (see below).
+
+## Contacts
+
+Contacts are the people you work with who aren't on your team: clients, vendors, partners, stakeholders, colleagues from other teams. plainpm remembers who they are and what you're waiting on from them, but never tracks their work.
+
+Each contact is a file `data/contacts/<slug>.md` (template: `templates/contact.md`):
+
+```yaml
+type: contact
+full_name: Maria López
+first_name: Maria
+organization: Acme Corp
+role: CTO
+relationship: client
+email:
+aliases: [Mari]
+tags: []
+links: []
+created: 2026-12-21
+```
+
+- **The slug is the file name** (lowercase-kebab-case of the full name, e.g. `maria-lopez`). Tasks and notes refer to contacts by slug, never by first name, so a contact can share a first name with a team member without ambiguity. If two contacts would get the same slug, add the organization (`maria-lopez-acme`).
+- `relationship`: freeform; suggested values `client`, `vendor`, `partner`, `stakeholder`, `colleague`, `other`.
+- `aliases`: other names the person goes by (nicknames, spellings in transcripts) — used to recognize them in meetings.
+- Below the front matter, `## Notes` holds whatever is useful to remember: background, preferences, history, how to work with them. It's the user's text — the agent only adds to it with approval.
+- **Contacts never own anything.** They must not appear in `owners` (tasks, projects, or streams), get no task files, and don't count toward solo/team mode or appear in `/my-team`.
+- **Matching names**: when a name in a request or meeting matches a team member, the team member wins. Otherwise match contacts by `full_name`, `first_name`, or `aliases`; if several match, ask.
+- **Discovery**: `/process-meeting` and `/new-note` look for people who are neither team members nor contacts and offer to create contact files for them (stubs the user fills in later). Contacts are never created without the user's approval. In team mode, ask first whether an unknown person is a teammate or a contact.
+- **Promoting a contact to the team**: create their `data/team/*.md` file, then remove the contact file and any `waiting_on`/`people` references to it (`/check` lists them).
+- **Privacy**: contact files hold details about real people. They live in `data/`, which is gitignored by default — keep it that way, and record only what you need.
+
+### Where contacts show up
+
+- **`waiting_on`** (tasks): contact slugs the task is waiting on — e.g. a spec from the client. `waiting_on: [maria-lopez]`. This is a person dependency, separate from `blocked_by` (which only holds task IDs); see **Dependencies**.
+- **`people`** (meeting notes and notes): contact slugs of the contacts who attended or were meaningfully discussed. `people: [maria-lopez, tom-baker]`. The free-text `attendees` list stays as it is; `people` is the machine-readable link to contact files.
+- **Text**: meeting notes, notes, and `### Updates` entries use the contact's name as normal prose ("Maria (Acme) will send the spec").
+
+### Person view
+
+`python scripts/dashboard.py person <slug-or-name>` (the `/person` command) shows everything plainpm knows about one contact: their details, open tasks **waiting on** them, **their action items** from meeting notes in the last 90 days, the **meetings and notes** they appear in (via `people`, or by name in `attendees`) with when they were last seen, and their `## Notes`. It accepts a slug, full name, first name, or alias. A first name or alias shared with a team member resolves to the team member, so the command refuses it and points to `owner` / `my_team`. Several matching contacts → it lists them and asks for the slug.
+
+Action items of contacts are not tracked, so the view lists those from recent meeting notes as a reminder only. It finds them in `### Action Items` bullets written as `- **Name**: text` or `- Name: text`.
 
 ## Tag Taxonomy
 
@@ -193,6 +235,19 @@ blocked_by: [ALPHA-BE-001, ALPHA-003]
 - When `/update` cancels a task, it tells the user about every open task that depends on it — a cancelled blocker usually means the dependent task needs rethinking, not just unblocking.
 - Dashboards show `blocked_by` IDs next to blocked tasks for visibility.
 
+### Waiting on contacts
+
+Tasks can also wait on **people outside the team** via a `waiting_on` array of contact slugs:
+
+```yaml
+waiting_on: [maria-lopez]
+```
+
+- Only contacts (`data/contacts/<slug>.md`) go in `waiting_on`. To wait on a teammate's work, use `blocked_by` with their task's ID.
+- Like `blocked_by`, setting `waiting_on` doesn't change `status` — whether the task is `blocked` is the user's call.
+- `waiting_on` is cleared manually through `/update` ("got the spec from Maria on ALPHA-002"), which also records an update note. There's no automatic resolution.
+- The `today`, `this_week`, and `weekly_report` dashboards add a **Waiting On** column (contact name and organization) when any task in a table is waiting on someone.
+
 ## Dates
 
 - Format: `YYYY-MM-DD`
@@ -234,7 +289,8 @@ Used in `/my-team` to calculate "days open" for each task.
 
 - `.vtt` files in `data/meetings/transcripts/` → parse transcript, generate structured notes
 - `.md` files → process existing manual notes
-- Cross-reference attendees with team roster (`data/team/*.md`)
+- Cross-reference attendees with team roster (`data/team/*.md`), then with contacts (`data/contacts/*.md`)
+- **Unknown people**: anyone who is neither a team member nor a contact is offered as a new contact; approved contacts are created as stubs. The meeting notes' `people` field lists the contacts who attended or were meaningfully discussed.
 - **Action items**: all listed in a single "Action Items" section (notes are shared with everyone, no team/external split)
 - **Task creation**: only create task files for **team members'** action items — never for external attendees
 - **Solo mode**: the user is the only team member; all other meeting attendees are external
@@ -293,6 +349,7 @@ When creating new files, always place them in the correct subfolder matching the
 |---------|----------|
 | Templates | `templates/` |
 | Team members | `data/team/*.md` |
+| Contacts | `data/contacts/*.md` |
 | Project index | `data/projects/_index.md` |
 | Project files | `data/projects/<slug>/project.md` |
 | Standalone tasks | `data/tasks/YYYY/*.md` |
@@ -326,6 +383,7 @@ python scripts/dashboard.py my_team        # Team workload + days open
 python scripts/dashboard.py weekly_report  # Week summary
 python scripts/dashboard.py owner <name>   # Projects/streams owned by a person
 python scripts/dashboard.py timeline [slug] # Mermaid Gantt for a project (or the portfolio)
+python scripts/dashboard.py person <contact> # Everything about one contact (see Contacts)
 python scripts/dashboard.py check          # Validate all data files (read-only, not saved)
 ```
 
@@ -341,12 +399,13 @@ Every run automatically saves a snapshot to `data/reports/`:
 | `weekly_report` | `data/reports/weekly-report/YYYY/MM/YYYY-MM-DD-weekly-report.md` | Monday of the week |
 | `owner <name>` | `data/reports/owner/YYYY/MM/YYYY-MM-DD-<owner-slug>-owner.md` | Today |
 | `timeline [slug]` | `data/reports/timeline/YYYY/MM/YYYY-MM-DD-<slug\|portfolio>-timeline.md` | Today |
+| `person <contact>` | `data/reports/person/YYYY/MM/YYYY-MM-DD-<contact-slug>-person.md` | Today |
 
 Running the same command twice on the same day overwrites the previous snapshot for that date. `check` is the exception: it only prints, never saves, and exits with code 1 when it finds errors.
 
 ## Data Validation
 
-`python scripts/dashboard.py check` (the `/check` command) validates every file under `data/`: front-matter syntax, allowed values, status/date consistency, owners against the roster, task location vs. `project`/`stream` fields, IDs (format, scope prefix, duplicates across active and archived tasks), dependencies (unknown IDs, cycles, cancelled blockers), multi-owner `completions`, and schedule consistency (late projects still marked on-track, tasks due after their stream's or project's target). **Errors** break dashboards or commands; **warnings** are inconsistencies worth a look.
+`python scripts/dashboard.py check` (the `/check` command) validates every file under `data/`: front-matter syntax, allowed values, status/date consistency, owners against the roster (a contact listed as an owner is an error), contacts (`full_name`, slug-style file names, clashes with team members) and references to them in `waiting_on` and `people`, task location vs. `project`/`stream` fields, IDs (format, scope prefix, duplicates across active and archived tasks), dependencies (unknown IDs, cycles, cancelled blockers), multi-owner `completions`, and schedule consistency (late projects still marked on-track, tasks due after their stream's or project's target). **Errors** break dashboards or commands; **warnings** are inconsistencies worth a look.
 
 **After any command that writes data** (`new-task`, `new-note`, `update`, `done`, `process-meeting`, `archive`), run `python scripts/dashboard.py check`. If it reports errors or warnings in files that command created or changed, fix them before finishing (ask the user when a fix needs a decision, like a missing date). Don't silently fix pre-existing issues in other files — mention the counts and suggest `/check`.
 
@@ -369,6 +428,7 @@ Command prompts live in `prompts/commands/`. Each file contains the full instruc
 | status | `prompts/commands/status.md` | Project status report |
 | my-team | `prompts/commands/my_team.md` | Team workload view |
 | owner-report | `prompts/commands/owner_report.md` | Project/stream statuses owned by a specific person |
+| person | `prompts/commands/person.md` | Everything about one contact: tasks waiting on them, their action items, meetings, notes |
 | weekly-report | `prompts/commands/weekly_report.md` | Weekly summary |
 | done | `prompts/commands/done.md` | Mark task(s) as done |
 | update | `prompts/commands/update.md` | Batch update tasks, projects, and streams from natural language |
@@ -376,7 +436,7 @@ Command prompts live in `prompts/commands/`. Each file contains the full instruc
 | archive | `prompts/commands/archive.md` | Archive old closed (done or cancelled) tasks |
 | check | `prompts/commands/check.md` | Validate all data files and propose fixes |
 
-In Claude Code these are wired as slash commands via `.claude/commands/`. Eight of them — `new-task`, `update`, `done`, `process-meeting`, `archive`, `status`, `new-note`, and `agenda` — are **also** exposed as skills under `.claude/skills/`, so they auto-load when the user describes the action in natural language (e.g., "Ana needs to fix the login bug by Friday" → `new-task`). Slash commands and skills coexist and share the same source-of-truth prompt files in `prompts/commands/`. The four dashboards (`today`, `this_week`, `my_team`, `weekly_report`) and `check` remain slash-only since they're deliberate, explicit invocations.
+In Claude Code these are wired as slash commands via `.claude/commands/`. Eight of them — `new-task`, `update`, `done`, `process-meeting`, `archive`, `status`, `new-note`, and `agenda` — are **also** exposed as skills under `.claude/skills/`, so they auto-load when the user describes the action in natural language (e.g., "Ana needs to fix the login bug by Friday" → `new-task`). Slash commands and skills coexist and share the same source-of-truth prompt files in `prompts/commands/`. The dashboards (`today`, `this_week`, `my_team`, `weekly_report`, `owner-report`, `person`) and `check` remain slash-only since they're deliberate, explicit invocations.
 
 Commands can be invoked either explicitly (e.g., `/owner-report`) or by **natural language** — every agent routes plain-language requests to the right prompt via its own request→prompt table (`AGENTS.md`, `.github/copilot-instructions.md`, `.cursor/rules/plainpm.mdc`, `.windsurf/rules/plainpm.md`) and the Commands table above. This keeps the behavior agent-agnostic; a single `prompts/commands/*.md` file is the source of truth for each command. Do **not** add Claude-only `.claude/skills/` entries for these — that would work only in Claude Code and duplicate the prompt.
 

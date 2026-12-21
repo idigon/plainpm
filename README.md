@@ -24,6 +24,7 @@ Works for **individual contributors** tracking their own tasks and for **team le
 | weekly-report | Week summary — completed, new, blocked, in-progress |
 | new-task | Create a task from natural language |
 | process-meeting | Turn a `.vtt` transcript or `.md` notes into structured meeting notes + task files |
+| person | Everything about one contact — what's waiting on them, their recent action items, meetings they were in, your notes |
 | status | Project status report (one project or portfolio-wide) with health, progress, and a Gantt timeline |
 | done | Mark task(s) as done with one command |
 | update | Batch update tasks, projects, and streams from natural language — including cancelling tasks and setting health/dates |
@@ -82,6 +83,7 @@ plainpm/
 │   │           ├── area.md          # Area definition
 │   │           └── notes/YYYY/MM/   # Area meeting notes
 │   ├── team/                        # One .md per team member
+│   ├── contacts/                    # One .md per person you work with outside the team
 │   ├── archive/                     # Archived completed tasks
 │   │   └── <project>/YYYY/
 │   └── reports/                     # Auto-saved dashboard snapshots
@@ -90,6 +92,7 @@ plainpm/
 │       ├── team/YYYY/MM/
 │       ├── weekly-report/YYYY/MM/
 │       ├── owner/YYYY/MM/
+│       ├── person/YYYY/MM/
 │       └── timeline/YYYY/MM/
 ```
 
@@ -192,7 +195,7 @@ Priority values: `critical` | `high` | `medium` | `low`
 
 Projects and streams can also carry `start_date`, `target_date`, and `health` (`on-track` | `at-risk` | `off-track`). Dashboards show each one's health, target date (⚠️ when it's passed), and calculated progress (% of non-cancelled tasks done).
 
-Dependencies: use `blocked_by: [TASK-ID, ...]` to declare that a task depends on others. When a blocker is marked done, the agent notifies you about unblocked downstream tasks.
+Dependencies: use `blocked_by: [TASK-ID, ...]` to declare that a task depends on others. When a blocker is marked done, the agent notifies you about unblocked downstream tasks. When a task is waiting on someone outside the team, use `waiting_on: [contact-slug]` — dashboards show who you're waiting on.
 
 Task IDs: `PROJECT-STREAM-NNN` for stream tasks, `PROJECT-NNN` for project-level tasks.
 
@@ -206,7 +209,8 @@ Drop a `.vtt` transcript (from Zoom, Teams, etc.) into `data/meetings/transcript
 
 The agent will:
 - Generate thorough, structured meeting notes (summary, decisions, action items, discussion notes)
-- Cross-reference attendees with your team roster
+- Cross-reference attendees with your team roster and contacts
+- Offer to save people it doesn't know yet as contacts
 - Create task files for every team member action item
 - List external attendees' action items in the notes only (no task files)
 
@@ -223,6 +227,7 @@ python scripts/dashboard.py this_week
 python scripts/dashboard.py my_team
 python scripts/dashboard.py weekly_report
 python scripts/dashboard.py timeline project-atlas   # Mermaid Gantt chart (omit the slug for the portfolio)
+python scripts/dashboard.py person maria-lopez       # Everything about one contact
 python scripts/dashboard.py check                    # validate all data files (read-only)
 ```
 
@@ -231,6 +236,14 @@ Every run auto-saves a snapshot to `data/reports/<type>/YYYY/MM/` so you can com
 ## Data quality
 
 Plain text is easy to break by accident — a typo in `status`, a task file in the wrong folder, a multi-line YAML list, an owner spelled `ana` instead of `Ana`. Instead of failing loudly, these make tasks quietly vanish from dashboards. `python scripts/dashboard.py check` (or `/check`) scans every file and reports **errors** (things that break dashboards or commands) and **warnings** (inconsistencies worth a look), and the agent proposes fixes. Every command that writes data runs the check on the files it touched before finishing.
+
+## Contacts
+
+Not everyone you work with is on your team. Clients, vendors, partners, and colleagues from other teams can be saved as **contacts** in `data/contacts/` (template: `templates/contact.md`), with their organization, role, and your own notes about them.
+
+Contacts never own tasks and never show up in team workload. They can appear in meeting notes and notes (`people: [maria-lopez]`), and tasks can wait on them (`waiting_on: [maria-lopez]`), so dashboards show "Waiting On: Maria López (Acme)". Meeting processing offers to add people it doesn't recognize, so your contacts build up as you go.
+
+`/person maria-lopez` (or "what's going on with Maria?") shows one contact's details, the tasks waiting on them, their action items from recent meetings, the meetings they were in, and your notes — handy right before a call. `/agenda` uses it to add a "With Maria López" section when a meeting includes contacts.
 
 ## Meeting areas
 

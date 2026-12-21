@@ -11,6 +11,7 @@ The user may optionally specify a project, and how many past meetings to review:
 - "Agenda for project-alpha, last 5 meetings"
 - "Agenda for project-alpha, only the last meeting"
 - "Agenda for project-alpha, meetings since Monday"
+- "Agenda for my call with Maria from Acme" (a meeting with contacts)
 
 If no project is specified, generate an agenda across all projects.
 
@@ -59,8 +60,9 @@ Organize into the following sections:
    - Unresolved risks or open questions carried forward
    - List the meetings reviewed (date and title) under the heading, and tag each item with the date of the meeting it came from.
 
-2. **Blockers** — all tasks with `status: blocked`
+2. **Blockers** — all tasks with `status: blocked`, plus open tasks with a non-empty `waiting_on`
    - These need discussion to unblock. Include any update notes that explain the blocker.
+   - For `waiting_on`, name who it's waiting on, with organization, from `data/contacts/<slug>.md` (e.g. "waiting on Maria López (Acme)") — if that person attends this meeting, it's the moment to ask.
 
 3. **Overdue** — tasks with `due_date` before today and `status` not `done` or `cancelled`
    - These need a status check. How far overdue? Still relevant?
@@ -73,6 +75,12 @@ Organize into the following sections:
 
 6. **New / Unassigned** — tasks with `status: todo` and either no `owner` or recently created (within last 7 days)
    - Need assignment or prioritization discussion.
+
+7. **With contacts** — only when the meeting includes contacts (people outside the team): the user names them ("my call with Maria"), or the meetings reviewed in Step 3 list them in `people`. For each contact, run `python scripts/dashboard.py person <slug>` and add a section `With <Full Name> (<Organization>)` holding:
+   - Tasks waiting on them (from its **Waiting On** table) — the main thing to ask about.
+   - Their action items from recent meetings (from **Their Action Items**), leaving out any that a later meeting or update shows as done.
+   - Anything from their contact `## Notes` that matters for this conversation (e.g. "prefers a written summary first"), in one line.
+   If the agenda is *only* for a meeting with contacts (no project named), scope sections 2–6 to tasks that wait on those contacts or belong to projects they appear in.
 
 ### Step 5 — Format output
 

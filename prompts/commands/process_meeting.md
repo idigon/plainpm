@@ -21,6 +21,7 @@ data/
 │   └── _index.md
 ├── tasks/
 ├── team/
+├── contacts/
 ├── meetings/
 │   ├── transcripts/
 │   ├── notes/
@@ -36,7 +37,7 @@ Then inform the user:
 ### Step 1 — Read conventions and context
 
 1. Read `CLAUDE.md` for conventions (team roster location, meeting processing rules, external attendee handling).
-2. Read ALL `data/team/*.md` files to build the team roster (full_name, first_name, role).
+2. Read ALL `data/team/*.md` files to build the team roster (full_name, first_name, role), and ALL `data/contacts/*.md` files to build the contact list (slug = file name, full_name, first_name, aliases, organization, role). The contacts folder may not exist yet.
 3. Read the provided file.
 
 ### If .vtt file:
@@ -61,12 +62,20 @@ Do NOT aggressively summarize. A longer, complete meeting note is far more valua
 
 ### For all meetings:
 
-4. **Identify attendees**:
-   - Cross-reference names mentioned with the team roster (`data/team/*.md`).
-   - Names matching `first_name` or `full_name` → team attendees.
-   - Names NOT in the roster → external attendees.
+4. **Identify attendees and people mentioned**:
+   - Cross-reference names with the team roster (`data/team/*.md`). Names matching `first_name` or `full_name` → team attendees. The team member wins when a name matches both a team member and a contact.
+   - Remaining names → external people. Match them against contacts (`data/contacts/*.md`) by `full_name`, `first_name`, or `aliases`. If a name matches several contacts, ask which one.
    - **Solo mode** (one team member): the user is the only team member. All other attendees are external. No need to ask for classification.
    - **Team mode** (multiple team members): **if uncertain** whether someone is team or external, **ask the user before proceeding**.
+   - **Discover new contacts**: collect the external people who attended or were meaningfully discussed (not passing mentions) and match no contact. Show them in one list with what the meeting revealed, and ask which to add as contacts, e.g.:
+     ```
+     People not in your team or contacts:
+     1. Maria López — Acme, CTO (attended; owns the API spec)
+     2. Tom — vendor? (mentioned as the person handling the invoice)
+     Add as contacts? (all / 1 / none, or correct the details)
+     ```
+     For each approved person, create `data/contacts/<slug>.md` from `templates/contact.md`: slug = lowercase-kebab-case full name (add the organization if that slug is taken); fill only what the meeting states (`full_name`, `first_name`, `organization`, `role`, `relationship`), set `created` to today, and leave the rest empty. Under `## Notes`, add one line of context, e.g. `- 2026-12-21: First met in [Acme kickoff](relative-path-to-meeting-notes).` Never guess details. If the user declines, the person stays a name in the notes only.
+   - **Existing contacts**: if the meeting reveals new facts about a known contact (new role, new organization, a preference worth remembering), propose them in step 8 alongside the other updates — never edit a contact file without approval.
 
 5. **Extract action items**:
    - List ALL action items in a single "Action Items" section (no team/external split — the notes are shared with everyone).
@@ -107,8 +116,9 @@ Do NOT aggressively summarize. A longer, complete meeting note is far more valua
       - Standalone task: `data/tasks/YYYY/<ID>.md`
       - Create directories if they don't exist.
    - Do NOT create task files for external attendees' action items.
+   - **Person dependencies**: if a team member's task can't move until a contact delivers something from this meeting ("Ana will integrate once Maria sends the spec"), set `waiting_on: [<contact-slug>]` on that task. Only use contact slugs — never put a team member in `waiting_on`.
 
-8. **Cross-reference updates to existing entities** (projects, streams, and tasks):
+8. **Cross-reference updates to existing entities** (projects, streams, tasks, and contacts):
 
    After extracting action items and creating new tasks, review the meeting content for discussions about existing projects, streams, or tasks. For each entity that was meaningfully discussed, propose a dated summary for its `### Updates` section — but **always ask the user for approval before writing**.
 
@@ -116,6 +126,8 @@ Do NOT aggressively summarize. A longer, complete meeting note is far more valua
       - **Projects**: check if the meeting discussed any project in `data/projects/`. Match by project name, slug, or general context.
       - **Streams**: check if specific streams within a project were discussed. Match by stream name or slug.
       - **Existing tasks**: check if any existing task IDs were mentioned (e.g., `ALPHA-BE-001`) or if discussion clearly refers to a known open task (match by title/description).
+      - **Waiting on contacts**: for open tasks with `waiting_on`, check whether the meeting shows the contact delivered (propose removing them from `waiting_on`, with an update note) or that a task now waits on a contact (propose adding them).
+      - **Contacts**: new facts about an existing contact (see step 4) — propose a dated line for their `## Notes` and/or front-matter changes (e.g. `role`).
 
    b. **What to include vs. skip**:
       - **Include**: status updates, decisions affecting the entity, blockers discussed, scope changes, timeline changes, new context or requirements.
@@ -158,6 +170,8 @@ Do NOT aggressively summarize. A longer, complete meeting note is far more valua
    e. **Apply approved updates**:
       - For "approve" or "edit": append the (possibly revised) entry under `### Updates`.
       - For "replace": replace the last entry under `### Updates` with the new one.
+      - For a contact: add the approved line under `## Notes` (and any approved front-matter change); contacts have no `### Updates` section.
+      - For a `waiting_on` change: edit the task's `waiting_on` list and add the update note.
       - If `### Updates` doesn't exist in the file, add it at the end of the document.
       - Do NOT write any update the user skipped.
 
@@ -173,6 +187,8 @@ Do NOT aggressively summarize. A longer, complete meeting note is far more valua
     - `area`: area slug if this is an area meeting; otherwise leave blank
     - `project`: project slug if project-specific; otherwise leave blank
     - `source_transcript`: path to original .vtt file (if applicable)
+    - `attendees`: everyone who attended, by name (free text, as before)
+    - `people`: slugs of the contacts who attended or were meaningfully discussed, e.g. `people: [maria-lopez]` (empty list if none)
     - In the "Action Items" section, list every action item with the person's name. For team members, append the created task ID as a link, e.g.:
       ```
       - **Ana**: Fix the auth endpoint → `ALPHA-BE-002`
@@ -189,8 +205,9 @@ Do NOT aggressively summarize. A longer, complete meeting note is far more valua
       |--------|------|--------|
       (e.g., `roles` | project | approved / `roles / phase-1` | stream | edited / `ROLES-004` | task | skipped)
     - Note which action items had no task created (external attendees)
+    - Contacts created, and contacts linked in `people`
     - Any questions about ambiguous attendees
 
-12. **Validate**: run `python scripts/dashboard.py check`. If it reports errors or warnings in any file you created or changed (meeting notes, new tasks, new projects/streams/areas, updated entities), fix them before finishing (ask the user when a fix needs a decision). Don't touch other files — if the check reports issues elsewhere, just mention how many and suggest `/check`.
+12. **Validate**: run `python scripts/dashboard.py check`. If it reports errors or warnings in any file you created or changed (meeting notes, new tasks, new contacts, new projects/streams/areas, updated entities), fix them before finishing (ask the user when a fix needs a decision). Don't touch other files — if the check reports issues elsewhere, just mention how many and suggest `/check`.
 
 $ARGUMENTS
