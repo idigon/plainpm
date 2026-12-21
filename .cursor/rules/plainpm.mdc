@@ -38,7 +38,7 @@ Command prompts are in `prompts/commands/`. When the user asks to run a command,
 | "Project status", "timeline", or "Gantt" + optional project | `prompts/commands/status.md` |
 | "Done" + task ID(s) | `prompts/commands/done.md` |
 | "Update" + natural language changes (incl. "cancel <ID>", project/stream health or dates) | `prompts/commands/update.md` |
-| "Meeting agenda" or "agenda" + optional project | `prompts/commands/agenda.md` |
+| "Meeting agenda" or "agenda" + optional project and meeting window ("last 5 meetings", "since Monday") | `prompts/commands/agenda.md` |
 | "Archive" + optional project/days | `prompts/commands/archive.md` |
 | "Check data", "validate data", or "check" | `prompts/commands/check.md` |
 

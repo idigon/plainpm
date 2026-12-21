@@ -60,7 +60,7 @@ mkdir -p data/projects data/team data/meetings/transcripts data/meetings/notes d
 
 Command prompts are in `prompts/commands/`. In Claude Code, these are wired as `/slash-commands`. In other agents, ask for them by name (e.g., "run today dashboard", "create a new task", "process this meeting").
 
-**Natural-language usage (Claude Code only).** Seven of the commands — `new-task`, `update`, `done`, `process-meeting`, `archive`, `status`, and `new-note` — are also exposed as skills, so you can just describe what you want and the right one will load automatically. For example, "Ana needs to fix the login bug by Friday" triggers `new-task`, and "mark ALPHA-001 done" triggers `done`. The slash commands still work the same way; skills are an alternative entry point, not a replacement. The four dashboards (`today`, `this_week`, `my-team`, `weekly-report`), `agenda`, and `check` remain slash-only.
+**Natural-language usage (Claude Code only).** Eight of the commands — `new-task`, `update`, `done`, `process-meeting`, `archive`, `status`, `new-note`, and `agenda` — are also exposed as skills, so you can just describe what you want and the right one will load automatically. For example, "Ana needs to fix the login bug by Friday" triggers `new-task`, and "mark ALPHA-001 done" triggers `done`. The slash commands still work the same way; skills are an alternative entry point, not a replacement. The four dashboards (`today`, `this_week`, `my-team`, `weekly-report`) and `check` remain slash-only.
 
 | Command | Prompt file | What it does |
 |---------|-------------|-------------|
@@ -75,7 +75,7 @@ Command prompts are in `prompts/commands/`. In Claude Code, these are wired as `
 | status | `prompts/commands/status.md` | Project status report (one project or all), with a Gantt timeline |
 | done | `prompts/commands/done.md` | Mark task(s) as done |
 | update | `prompts/commands/update.md` | Batch update tasks, projects, and streams from natural language (including cancelling tasks) |
-| agenda | `prompts/commands/agenda.md` | Generate meeting agenda from open tasks |
+| agenda | `prompts/commands/agenda.md` | Generate meeting agenda from open tasks and recent meetings |
 | archive | `prompts/commands/archive.md` | Archive old closed (done or cancelled) tasks to `data/archive/` |
 | check | `prompts/commands/check.md` | Validate all data files and propose fixes |
 
@@ -190,14 +190,16 @@ For **tasks**, supports changing `status` (including `cancelled`), `priority`, `
 
 ### agenda
 
-Generate a meeting agenda from open tasks:
+Generate a meeting agenda from open tasks and recent meetings:
 
 ```
 "Generate agenda for project-alpha"
 "Meeting agenda"
+"Agenda for project-alpha, last 5 meetings"
+"Agenda for project-alpha, meetings since Monday"
 ```
 
-Builds sections for blockers, overdue, in-progress, due this week, and new/unassigned tasks. Output is displayed only — not saved automatically.
+Starts with follow-ups (open action items, decisions, open questions) from the **last 3 meetings** in scope — ask for a different number or a date range in your request. Then builds sections for blockers, overdue, in-progress, due this week, and new/unassigned tasks. Output is displayed only — not saved automatically.
 
 ### check
 

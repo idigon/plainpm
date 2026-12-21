@@ -372,11 +372,11 @@ Command prompts live in `prompts/commands/`. Each file contains the full instruc
 | weekly-report | `prompts/commands/weekly_report.md` | Weekly summary |
 | done | `prompts/commands/done.md` | Mark task(s) as done |
 | update | `prompts/commands/update.md` | Batch update tasks, projects, and streams from natural language |
-| agenda | `prompts/commands/agenda.md` | Generate meeting agenda from open tasks |
+| agenda | `prompts/commands/agenda.md` | Generate meeting agenda from open tasks and recent meetings |
 | archive | `prompts/commands/archive.md` | Archive old closed (done or cancelled) tasks |
 | check | `prompts/commands/check.md` | Validate all data files and propose fixes |
 
-In Claude Code these are wired as slash commands via `.claude/commands/`. Seven of them — `new-task`, `update`, `done`, `process-meeting`, `archive`, `status`, and `new-note` — are **also** exposed as skills under `.claude/skills/`, so they auto-load when the user describes the action in natural language (e.g., "Ana needs to fix the login bug by Friday" → `new-task`). Slash commands and skills coexist and share the same source-of-truth prompt files in `prompts/commands/`. The four dashboards (`today`, `this_week`, `my_team`, `weekly_report`), `agenda`, and `check` remain slash-only since they're deliberate, explicit invocations.
+In Claude Code these are wired as slash commands via `.claude/commands/`. Eight of them — `new-task`, `update`, `done`, `process-meeting`, `archive`, `status`, `new-note`, and `agenda` — are **also** exposed as skills under `.claude/skills/`, so they auto-load when the user describes the action in natural language (e.g., "Ana needs to fix the login bug by Friday" → `new-task`). Slash commands and skills coexist and share the same source-of-truth prompt files in `prompts/commands/`. The four dashboards (`today`, `this_week`, `my_team`, `weekly_report`) and `check` remain slash-only since they're deliberate, explicit invocations.
 
 Commands can be invoked either explicitly (e.g., `/owner-report`) or by **natural language** — every agent routes plain-language requests to the right prompt via its own request→prompt table (`AGENTS.md`, `.github/copilot-instructions.md`, `.cursor/rules/plainpm.mdc`, `.windsurf/rules/plainpm.md`) and the Commands table above. This keeps the behavior agent-agnostic; a single `prompts/commands/*.md` file is the source of truth for each command. Do **not** add Claude-only `.claude/skills/` entries for these — that would work only in Claude Code and duplicate the prompt.
 
