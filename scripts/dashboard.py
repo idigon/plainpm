@@ -8,6 +8,7 @@ Usage:
     python scripts/dashboard.py weekly_report
     python scripts/dashboard.py owner <first_name>
     python scripts/dashboard.py timeline [project-slug]
+    python scripts/dashboard.py person <contact-slug-or-name>
     python scripts/dashboard.py check
 """
 
@@ -35,6 +36,7 @@ REPORT_SUBDIRS = {
     "weekly_report": "weekly-report",
     "owner": "owner",
     "timeline": "timeline",
+    "person": "person",
 }
 
 
@@ -1199,6 +1201,264 @@ def cmd_owner(owner: str):
 
 
 # ---------------------------------------------------------------------------
+# Person view — everything plainpm knows about one contact
+# ---------------------------------------------------------------------------
+
+PERSON_ACTION_ITEM_DAYS = 90  # how far back to look for action items in meeting notes
+PERSON_MAX_NOTES = 15         # meetings/notes listed before collapsing into "+N older"
+
+
+def resolve_contact(query: str, contacts: dict[str, dict],
+                    team: dict[str, dict] | None = None) -> tuple[str | None, list[str]]:
+    """Find a contact by slug, full name, first name, or alias (case-insensitive).
+
+    A first name or alias that is also a team member's name doesn't match: the team member wins.
+    Returns (slug, []) on a unique match, or (None, candidates) otherwise.
+    """
+    q = query.strip().lower()
+    team_names = {str(n).lower() for n in (team or {})} | \
+                 {str(m.get("full_name") or "").lower() for m in (team or {}).values()}
+    if q in contacts:
+        return q, []
+    slugified = re.sub(r"[^a-z0-9]+", "-", q).strip("-")
+    if slugified in contacts:
+        return slugified, []
+    for fields in (("full_name",), ("first_name", "aliases")):
+        if "first_name" in fields and q in team_names:
+            break
+        hits = []
+        for slug, c in contacts.items():
+            names = []
+            for f in fields:
+                v = c.get(f)
+                names += v if isinstance(v, list) else [v]
+            if any(isinstance(n, str) and n.strip().lower() == q for n in names):
+                hits.append(slug)
+        if len(hits) == 1:
+            return hits[0], []
+        if hits:
+            return None, hits
+    return None, []
+
+
+def contact_match_names(contact: dict, team: dict[str, dict]) -> set[str]:
+    """Lower-cased names that refer to this contact in free text.
+
+    A first name or alias shared with a team member is left out: the team member wins.
+    """
+    team_names = {str(n).lower() for n in team} | {str(m.get("full_name") or "").lower() for m in team.values()}
+    names = set()
+    for v in [contact.get("full_name"), contact.get("first_name")] + list(contact.get("aliases") or []):
+        if isinstance(v, str) and v.strip() and v.strip().lower() not in team_names:
+            names.add(v.strip().lower())
+    return names
+
+
+def load_all_notes() -> list[dict]:
+    """Every meeting note and note under data/, with front matter, path, and title."""
+    notes = []
+    for path in sorted(DATA_DIR.rglob("*.md")):
+        parts = path.relative_to(DATA_DIR).parts
+        if any(part.startswith(".") for part in parts) or parts[0] in ("reports", "archive"):
+            continue
+        kind, _ = classify_data_file(path)
+        if kind != "note":
+            continue
+        fm = parse_front_matter(path)
+        if fm.get("type") not in ("meeting", "note"):
+            continue
+        fm["_file"] = path
+        fm["_title"] = extract_title(path)
+        d = parse_date(fm.get("date"))
+        if d is None:
+            m = re.match(r"(\d{4}-\d{2}-\d{2})", path.name)
+            d = parse_date(m.group(1)) if m else None
+        fm["_date"] = d
+        notes.append(fm)
+    return notes
+
+
+def note_context(note: dict) -> str:
+    if note.get("area"):
+        return f"Area: {note['area']}"
+    proj = note.get("project")
+    if proj:
+        name = project_display_name(proj)
+        return f"{name} / {stream_display_name(proj, note['stream'])}" if note.get("stream") else name
+    return "General"
+
+
+def extract_action_items(path: Path) -> list[tuple[str, str]]:
+    """(who, what) pairs from a note's `### Action Items` section.
+
+    Recognizes `- **Name**: text` and `- Name: text` bullets.
+    """
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return []
+    items = []
+    in_section = False
+    for line in text.splitlines():
+        if re.match(r"^#{2,4}\s+Action Items", line, re.IGNORECASE):
+            in_section = True
+            continue
+        if in_section and re.match(r"^#{1,4}\s+", line):
+            break
+        if not in_section:
+            continue
+        m = (re.match(r"^\s*[-*]\s+(?:\[[ xX]\]\s+)?\*\*([^*]+?)\*\*\s*:?\s*(.+)", line)
+             or re.match(r"^\s*[-*]\s+(?:\[[ xX]\]\s+)?([^:*\[\]]{1,40}):\s+(.+)", line))
+        if m:
+            items.append((m.group(1).strip().rstrip(":"), m.group(2).strip()))
+    return items
+
+
+def contact_notes_body(path: Path) -> str:
+    """The contact file's text below the front matter, without HTML comments."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    text = re.sub(r"^---\s*\n.*?\n---\s*\n?", "", text, count=1, flags=re.DOTALL)
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.DOTALL)
+    text = re.sub(r"^#{1,3}\s+Notes\s*$", "", text, count=1, flags=re.MULTILINE | re.IGNORECASE)
+    return text.strip()
+
+
+def note_link(path: Path) -> str:
+    """Markdown link to a data file, relative to the saved person report (data/reports/person/YYYY/MM/)."""
+    return "../../../../" + path.relative_to(DATA_DIR).as_posix()
+
+
+def cmd_person(slug: str):
+    today = date.today()
+    contacts = load_contacts()
+    team = load_team()
+    contact = contacts[slug]
+    name = contact.get("full_name") or contact.get("first_name") or slug
+    names = contact_match_names(contact, team)
+
+    print(f"# 🪪 {name} — {today}")
+    print()
+    details = []
+    for label, key in (("Organization", "organization"), ("Role", "role"), ("Relationship", "relationship"),
+                       ("Email", "email")):
+        if contact.get(key):
+            details.append(f"**{label}**: {contact[key]}")
+    aliases = [a for a in (contact.get("aliases") or []) if a]
+    if aliases:
+        details.append(f"**Also known as**: {', '.join(aliases)}")
+    if details:
+        print(" | ".join(details))
+        print()
+    links = parse_links(contact_file_links(contact["_file"]))
+    if links:
+        print("**Links**: " + ", ".join(f"[{label}]({url})" for label, url in links))
+        print()
+    print(f"_Contact file: `{contact['_file'].relative_to(PROJECT_ROOT).as_posix()}`_")
+    print()
+
+    # Tasks waiting on this person
+    tasks = load_all_tasks()
+    waiting = [t for t in tasks if is_open(t) and slug in waiting_on(t)]
+    waiting.sort(key=priority_sort_key)
+    print(f"## ⏳ Waiting On {name} ({len(waiting)})")
+    print()
+    if waiting:
+        print_table_header(["ID", "Task", "Project", "Owner", "Priority", "Status", "Due", "Days Open",
+                            "Latest Update"])
+        for t in waiting:
+            created = parse_date(t.get("created"))
+            days = working_days_between(created, today) if created else "?"
+            proj = project_display_name(t.get("project") or "")
+            if t.get("stream"):
+                proj += " / " + stream_display_name(t.get("project") or "", t["stream"])
+            print_row([t.get("id") or "???", t["_title"], proj, fmt_owners(t), fmt_priority(t), fmt_status(t),
+                       fmt_due(t), days, fmt_latest_update(t)])
+    else:
+        print("Nothing is waiting on them.")
+    print()
+
+    # Meetings and notes they attended or were discussed in
+    notes = []
+    for n in load_all_notes():
+        people = n.get("people") if isinstance(n.get("people"), list) else []
+        attendees = n.get("attendees") if isinstance(n.get("attendees"), list) else []
+        if slug in people or any(str(a).strip().lower() in names for a in attendees):
+            notes.append(n)
+    notes.sort(key=lambda n: (n["_date"] or date.min, n["_file"].name), reverse=True)
+
+    # Action items they took on in recent meetings (plainpm doesn't track whether these were done)
+    cutoff = today - timedelta(days=PERSON_ACTION_ITEM_DAYS)
+    items = []
+    for n in notes:
+        if n["_date"] and n["_date"] < cutoff:
+            continue
+        for who, what in extract_action_items(n["_file"]):
+            if who.lower() in names or who.lower() == slug:
+                items.append((n, what))
+    print(f"## 📌 Their Action Items — last {PERSON_ACTION_ITEM_DAYS} days ({len(items)})")
+    print()
+    if items:
+        print_table_header(["Date", "Action Item", "From"])
+        for n, what in items:
+            print_row([n["_date"] or "?", what, f"[{n['_title']}]({note_link(n['_file'])})"])
+        print()
+        print("_Action items of people outside the team aren't tracked as tasks — check whether these "
+              "are still open._")
+    else:
+        print("None recorded.")
+    print()
+
+    print(f"## 🗓️ Meetings & Notes ({len(notes)})")
+    print()
+    if notes:
+        last = notes[0]["_date"]
+        if last:
+            print(f"Last seen: **{last}** ({(today - last).days} days ago)")
+            print()
+        print_table_header(["Date", "Title", "Type", "Context"])
+        for n in notes[:PERSON_MAX_NOTES]:
+            print_row([n["_date"] or "?", f"[{n['_title']}]({note_link(n['_file'])})",
+                       n.get("type") or "note", note_context(n)])
+        if len(notes) > PERSON_MAX_NOTES:
+            print()
+            print(f"_+{len(notes) - PERSON_MAX_NOTES} older — see the contact's `people` references._")
+    else:
+        print("No meetings or notes mention them yet.")
+    print()
+
+    body = contact_notes_body(contact["_file"])
+    print("## 📝 Notes")
+    print()
+    print(body if body else "No notes yet.")
+    print()
+
+
+def contact_file_links(path: Path) -> str:
+    """Raw `links` value from a file's front matter (the simple parser splits it on commas)."""
+    try:
+        text = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return ""
+    m = re.search(r"^links:\s*(.*)$", text, re.MULTILINE)
+    return m.group(1).strip() if m else ""
+
+
+def parse_links(raw: str) -> list[tuple[str, str]]:
+    out = []
+    for item in re.findall(r"\{[^{}]*\}", raw or ""):
+        label = re.search(r"label\s*:\s*\"([^\"]*)\"|label\s*:\s*'([^']*)'|label\s*:\s*([^,}]+)", item)
+        url = re.search(r"url\s*:\s*\"([^\"]*)\"|url\s*:\s*'([^']*)'|url\s*:\s*([^,}]+)", item)
+        if label and url:
+            lv = next(g for g in label.groups() if g is not None).strip()
+            uv = next(g for g in url.groups() if g is not None).strip()
+            out.append((lv, uv))
+    return out
+
+
+# ---------------------------------------------------------------------------
 # Timeline (Mermaid Gantt chart) — one project, or the whole portfolio
 # ---------------------------------------------------------------------------
 
@@ -2196,6 +2456,8 @@ def run_and_save(command_name: str, arg: str | None = None):
         report_path = report_dir / f"{file_date}-{owner_slug}-owner.md"
     elif command_name == "timeline":
         report_path = report_dir / f"{file_date}-{arg or 'portfolio'}-timeline.md"
+    elif command_name == "person":
+        report_path = report_dir / f"{file_date}-{arg}-person.md"
     else:
         report_path = report_dir / f"{file_date}-{subdir}.md"
 
@@ -2208,6 +2470,8 @@ def run_and_save(command_name: str, arg: str | None = None):
         cmd_owner(arg)
     elif command_name == "timeline":
         cmd_timeline(arg)
+    elif command_name == "person":
+        cmd_person(arg)
     else:
         COMMANDS[command_name]()
 
@@ -2225,10 +2489,10 @@ def run_and_save(command_name: str, arg: str | None = None):
 
 
 def main():
-    valid = list(COMMANDS) + ["owner", "timeline", "check"]
+    valid = list(COMMANDS) + ["owner", "timeline", "person", "check"]
     if len(sys.argv) < 2 or sys.argv[1] not in valid:
         print(f"Usage: python {sys.argv[0]} "
-              f"<{'|'.join(COMMANDS)}|owner <first_name>|timeline [project-slug]|check>")
+              f"<{'|'.join(COMMANDS)}|owner <first_name>|timeline [project-slug]|person <contact>|check>")
         sys.exit(1)
 
     if not DATA_DIR.exists():
@@ -2267,6 +2531,29 @@ def main():
             print(f"Error: no project with slug '{slug}'. Available: {available}", file=sys.stderr)
             sys.exit(1)
         run_and_save("timeline", slug)
+    elif sys.argv[1] == "person":
+        query = " ".join(sys.argv[2:]).strip()
+        if not query:
+            print("Usage: python scripts/dashboard.py person <contact-slug-or-name>", file=sys.stderr)
+            sys.exit(1)
+        contacts = load_contacts()
+        team = load_team()
+        slug, candidates = resolve_contact(query, contacts, team)
+        if slug is None:
+            if candidates:
+                options = ", ".join(f"{s} ({contact_display_name(s, contacts)})" for s in candidates)
+                print(f"Error: '{query}' matches several contacts: {options}. Use the slug.", file=sys.stderr)
+            else:
+                member = next((k for k, m in team.items()
+                               if query.lower() in (str(k).lower(), str(m.get("full_name") or "").lower())), None)
+                if member:
+                    print(f"Error: '{query}' is a team member, not a contact. "
+                          f"Try: python scripts/dashboard.py owner \"{member}\" or my_team", file=sys.stderr)
+                else:
+                    available = ", ".join(sorted(contacts)) or "(none — see templates/contact.md)"
+                    print(f"Error: no contact matches '{query}'. Contacts: {available}", file=sys.stderr)
+            sys.exit(1)
+        run_and_save("person", slug)
     else:
         run_and_save(sys.argv[1])
 

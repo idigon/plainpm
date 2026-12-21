@@ -69,6 +69,7 @@ Command prompts are in `prompts/commands/`. In Claude Code, these are wired as `
 | this_week | `prompts/commands/this_week.md` | Weekly dashboard — all projects, streams, and tasks in tables |
 | my-team | `prompts/commands/my_team.md` | Team workload — tasks per person with days-open count |
 | owner-report | `prompts/commands/owner_report.md` | Projects & streams owned by a specific person, with statuses |
+| person | `prompts/commands/person.md` | Everything about one contact: tasks waiting on them, their action items, meetings, notes |
 | weekly-report | `prompts/commands/weekly_report.md` | Week summary — completed, in-progress, blocked, new tasks |
 | new-task | `prompts/commands/new_task.md` | Create a task from natural language |
 | new-note | `prompts/commands/new_note.md` | Create a note in an area, project, or stream |
@@ -156,6 +157,18 @@ Report the projects and streams a specific person owns (co-owned entities includ
 ```
 
 Names resolve to a team member's `first_name`; "me"/"my"/"I" resolve to you. The report is also saved under `data/reports/owner/`.
+
+### person
+
+Show everything plainpm knows about one contact (someone outside your team):
+
+```
+"/person maria-lopez"
+"What's going on with Maria from Acme?"
+"Prep me for my call with Tom"                    ← adds suggested talking points
+```
+
+The view lists the contact's details, open tasks **waiting on** them, **their action items** from meeting notes in the last 90 days (not tracked as tasks, so some may already be done), the **meetings and notes** they appear in with when you last saw them, and your `## Notes` about them. It accepts a slug, full name, first name, or alias; team members are refused (use `owner-report`). The report is also saved under `data/reports/person/`. See [Managing Contacts](#managing-contacts).
 
 ### done
 
@@ -699,6 +712,10 @@ created: 2026-12-21
 - **Tasks**: `waiting_on: [maria-lopez]` — see [Waiting on someone outside the team](#waiting-on-someone-outside-the-team).
 - **Meeting notes and notes**: `people: [maria-lopez]` lists the contacts who attended or were discussed. The free-text `attendees` list stays as it is.
 
+### Seeing everything about a contact
+
+Run `/person <name>` — see [person](#person). It's the quickest way to prepare for a call: what you're waiting on from them, what they promised in recent meetings, and when you last met.
+
 ### When a contact joins your team
 
 Create their file in `data/team/`, delete the contact file, and replace any `waiting_on` entries for them with a `blocked_by` task or just remove them. `/check` lists any references left behind.
@@ -927,6 +944,7 @@ The dashboards are script-powered for speed and consistency:
 | my-team | Tasks grouped by team member with days-open count, plus project/stream health, target, and progress |
 | weekly-report | Completed, cancelled, in-progress, blocked, new tasks this week, plus project/stream health, target, and progress |
 | owner-report | Projects & streams a person owns, with health, target, progress, and open/blocked counts |
+| person | One contact: tasks waiting on them, their recent action items, meetings they were in, notes |
 | timeline | Mermaid Gantt chart for one project (`timeline <slug>`) or the portfolio — used by `/status` |
 | check | Data validation report (read-only, not saved) |
 
@@ -941,6 +959,7 @@ data/reports/
 ├── team/2026/02/2026-02-19-team.md                        ← /my-team
 ├── weekly-report/2026/02/2026-02-16-weekly-report.md      ← /weekly-report (Monday date)
 ├── owner/2026/02/2026-02-19-ana-owner.md                  ← /owner-report
+├── person/2026/02/2026-02-19-maria-lopez-person.md        ← /person
 └── timeline/2026/02/2026-02-19-project-alpha-timeline.md  ← timeline (via /status)
 ```
 
@@ -961,6 +980,7 @@ python scripts/dashboard.py my_team
 python scripts/dashboard.py weekly_report
 python scripts/dashboard.py owner Ana
 python scripts/dashboard.py timeline project-alpha   # or no slug for the portfolio
+python scripts/dashboard.py person maria-lopez       # a contact's slug, name, or alias
 python scripts/dashboard.py check                    # exits 1 if it finds errors
 ```
 
@@ -1088,6 +1108,7 @@ plainpm/
 │       ├── team/YYYY/MM/
 │       ├── weekly-report/YYYY/MM/
 │       ├── owner/YYYY/MM/
+│       ├── person/YYYY/MM/
 │       └── timeline/YYYY/MM/
 ```
 

@@ -65,6 +65,12 @@ created: 2026-12-21
 - **`people`** (meeting notes and notes): contact slugs of the contacts who attended or were meaningfully discussed. `people: [maria-lopez, tom-baker]`. The free-text `attendees` list stays as it is; `people` is the machine-readable link to contact files.
 - **Text**: meeting notes, notes, and `### Updates` entries use the contact's name as normal prose ("Maria (Acme) will send the spec").
 
+### Person view
+
+`python scripts/dashboard.py person <slug-or-name>` (the `/person` command) shows everything plainpm knows about one contact: their details, open tasks **waiting on** them, **their action items** from meeting notes in the last 90 days, the **meetings and notes** they appear in (via `people`, or by name in `attendees`) with when they were last seen, and their `## Notes`. It accepts a slug, full name, first name, or alias. A first name or alias shared with a team member resolves to the team member, so the command refuses it and points to `owner` / `my_team`. Several matching contacts → it lists them and asks for the slug.
+
+Action items of contacts are not tracked, so the view lists those from recent meeting notes as a reminder only. It finds them in `### Action Items` bullets written as `- **Name**: text` or `- Name: text`.
+
 ## Tag Taxonomy
 
 Tags are freeform strings in the `tags` array. Common categories:
@@ -377,6 +383,7 @@ python scripts/dashboard.py my_team        # Team workload + days open
 python scripts/dashboard.py weekly_report  # Week summary
 python scripts/dashboard.py owner <name>   # Projects/streams owned by a person
 python scripts/dashboard.py timeline [slug] # Mermaid Gantt for a project (or the portfolio)
+python scripts/dashboard.py person <contact> # Everything about one contact (see Contacts)
 python scripts/dashboard.py check          # Validate all data files (read-only, not saved)
 ```
 
@@ -392,6 +399,7 @@ Every run automatically saves a snapshot to `data/reports/`:
 | `weekly_report` | `data/reports/weekly-report/YYYY/MM/YYYY-MM-DD-weekly-report.md` | Monday of the week |
 | `owner <name>` | `data/reports/owner/YYYY/MM/YYYY-MM-DD-<owner-slug>-owner.md` | Today |
 | `timeline [slug]` | `data/reports/timeline/YYYY/MM/YYYY-MM-DD-<slug\|portfolio>-timeline.md` | Today |
+| `person <contact>` | `data/reports/person/YYYY/MM/YYYY-MM-DD-<contact-slug>-person.md` | Today |
 
 Running the same command twice on the same day overwrites the previous snapshot for that date. `check` is the exception: it only prints, never saves, and exits with code 1 when it finds errors.
 
@@ -420,6 +428,7 @@ Command prompts live in `prompts/commands/`. Each file contains the full instruc
 | status | `prompts/commands/status.md` | Project status report |
 | my-team | `prompts/commands/my_team.md` | Team workload view |
 | owner-report | `prompts/commands/owner_report.md` | Project/stream statuses owned by a specific person |
+| person | `prompts/commands/person.md` | Everything about one contact: tasks waiting on them, their action items, meetings, notes |
 | weekly-report | `prompts/commands/weekly_report.md` | Weekly summary |
 | done | `prompts/commands/done.md` | Mark task(s) as done |
 | update | `prompts/commands/update.md` | Batch update tasks, projects, and streams from natural language |
@@ -427,7 +436,7 @@ Command prompts live in `prompts/commands/`. Each file contains the full instruc
 | archive | `prompts/commands/archive.md` | Archive old closed (done or cancelled) tasks |
 | check | `prompts/commands/check.md` | Validate all data files and propose fixes |
 
-In Claude Code these are wired as slash commands via `.claude/commands/`. Eight of them — `new-task`, `update`, `done`, `process-meeting`, `archive`, `status`, `new-note`, and `agenda` — are **also** exposed as skills under `.claude/skills/`, so they auto-load when the user describes the action in natural language (e.g., "Ana needs to fix the login bug by Friday" → `new-task`). Slash commands and skills coexist and share the same source-of-truth prompt files in `prompts/commands/`. The four dashboards (`today`, `this_week`, `my_team`, `weekly_report`) and `check` remain slash-only since they're deliberate, explicit invocations.
+In Claude Code these are wired as slash commands via `.claude/commands/`. Eight of them — `new-task`, `update`, `done`, `process-meeting`, `archive`, `status`, `new-note`, and `agenda` — are **also** exposed as skills under `.claude/skills/`, so they auto-load when the user describes the action in natural language (e.g., "Ana needs to fix the login bug by Friday" → `new-task`). Slash commands and skills coexist and share the same source-of-truth prompt files in `prompts/commands/`. The dashboards (`today`, `this_week`, `my_team`, `weekly_report`, `owner-report`, `person`) and `check` remain slash-only since they're deliberate, explicit invocations.
 
 Commands can be invoked either explicitly (e.g., `/owner-report`) or by **natural language** — every agent routes plain-language requests to the right prompt via its own request→prompt table (`AGENTS.md`, `.github/copilot-instructions.md`, `.cursor/rules/plainpm.mdc`, `.windsurf/rules/plainpm.md`) and the Commands table above. This keeps the behavior agent-agnostic; a single `prompts/commands/*.md` file is the source of truth for each command. Do **not** add Claude-only `.claude/skills/` entries for these — that would work only in Claude Code and duplicate the prompt.
 

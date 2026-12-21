@@ -11,6 +11,7 @@ The user may optionally specify a project, and how many past meetings to review:
 - "Agenda for project-alpha, last 5 meetings"
 - "Agenda for project-alpha, only the last meeting"
 - "Agenda for project-alpha, meetings since Monday"
+- "Agenda for my call with Maria from Acme" (a meeting with contacts)
 
 If no project is specified, generate an agenda across all projects.
 
@@ -74,6 +75,12 @@ Organize into the following sections:
 
 6. **New / Unassigned** — tasks with `status: todo` and either no `owner` or recently created (within last 7 days)
    - Need assignment or prioritization discussion.
+
+7. **With contacts** — only when the meeting includes contacts (people outside the team): the user names them ("my call with Maria"), or the meetings reviewed in Step 3 list them in `people`. For each contact, run `python scripts/dashboard.py person <slug>` and add a section `With <Full Name> (<Organization>)` holding:
+   - Tasks waiting on them (from its **Waiting On** table) — the main thing to ask about.
+   - Their action items from recent meetings (from **Their Action Items**), leaving out any that a later meeting or update shows as done.
+   - Anything from their contact `## Notes` that matters for this conversation (e.g. "prefers a written summary first"), in one line.
+   If the agenda is *only* for a meeting with contacts (no project named), scope sections 2–6 to tasks that wait on those contacts or belong to projects they appear in.
 
 ### Step 5 — Format output
 

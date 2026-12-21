@@ -24,6 +24,7 @@ Works for **individual contributors** tracking their own tasks and for **team le
 | weekly-report | Week summary — completed, new, blocked, in-progress |
 | new-task | Create a task from natural language |
 | process-meeting | Turn a `.vtt` transcript or `.md` notes into structured meeting notes + task files |
+| person | Everything about one contact — what's waiting on them, their recent action items, meetings they were in, your notes |
 | status | Project status report (one project or portfolio-wide) with health, progress, and a Gantt timeline |
 | done | Mark task(s) as done with one command |
 | update | Batch update tasks, projects, and streams from natural language — including cancelling tasks and setting health/dates |
@@ -91,6 +92,7 @@ plainpm/
 │       ├── team/YYYY/MM/
 │       ├── weekly-report/YYYY/MM/
 │       ├── owner/YYYY/MM/
+│       ├── person/YYYY/MM/
 │       └── timeline/YYYY/MM/
 ```
 
@@ -225,6 +227,7 @@ python scripts/dashboard.py this_week
 python scripts/dashboard.py my_team
 python scripts/dashboard.py weekly_report
 python scripts/dashboard.py timeline project-atlas   # Mermaid Gantt chart (omit the slug for the portfolio)
+python scripts/dashboard.py person maria-lopez       # Everything about one contact
 python scripts/dashboard.py check                    # validate all data files (read-only)
 ```
 
@@ -239,6 +242,8 @@ Plain text is easy to break by accident — a typo in `status`, a task file in t
 Not everyone you work with is on your team. Clients, vendors, partners, and colleagues from other teams can be saved as **contacts** in `data/contacts/` (template: `templates/contact.md`), with their organization, role, and your own notes about them.
 
 Contacts never own tasks and never show up in team workload. They can appear in meeting notes and notes (`people: [maria-lopez]`), and tasks can wait on them (`waiting_on: [maria-lopez]`), so dashboards show "Waiting On: Maria López (Acme)". Meeting processing offers to add people it doesn't recognize, so your contacts build up as you go.
+
+`/person maria-lopez` (or "what's going on with Maria?") shows one contact's details, the tasks waiting on them, their action items from recent meetings, the meetings they were in, and your notes — handy right before a call. `/agenda` uses it to add a "With Maria López" section when a meeting includes contacts.
 
 ## Meeting areas
 
