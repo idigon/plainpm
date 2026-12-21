@@ -263,6 +263,22 @@ def load_team() -> dict[str, dict]:
     return team
 
 
+def load_contacts() -> dict[str, dict]:
+    """Load contacts (people you work with who aren't on the team). Returns dict keyed by slug."""
+    contacts = {}
+    contacts_dir = DATA_DIR / "contacts"
+    if not contacts_dir.exists():
+        return contacts
+    for cf in sorted(contacts_dir.glob("*.md")):
+        fm = parse_front_matter(cf)
+        if fm.get("type") != "contact":
+            continue
+        fm["_file"] = cf
+        fm["_slug"] = cf.stem
+        contacts[cf.stem] = fm
+    return contacts
+
+
 def load_projects() -> list[dict]:
     """Load all project.md files."""
     projects = []
@@ -435,6 +451,26 @@ def fmt_owners(task: dict) -> str:
 
     return " / ".join(owners)
 
+
+
+def contact_display_name(slug: str, contacts: dict[str, dict]) -> str:
+    """`Maria López (Acme)` for a contact slug; the raw slug if no such contact exists."""
+    c = contacts.get(slug)
+    if not c:
+        return slug
+    name = c.get("full_name") or c.get("first_name") or slug
+    org = c.get("organization")
+    return f"{name} ({org})" if org else name
+
+
+def waiting_on(task: dict) -> list[str]:
+    v = task.get("waiting_on")
+    return [x for x in v if x] if isinstance(v, list) else []
+
+
+def fmt_waiting_on(task: dict, contacts: dict[str, dict]) -> str:
+    names = [contact_display_name(s, contacts) for s in waiting_on(task)]
+    return ", ".join(names) if names else "—"
 
 
 def priority_sort_key(task: dict):
@@ -635,6 +671,7 @@ def stream_display_name(project_slug: str, stream_slug: str) -> str:
 def cmd_today():
     today = date.today()
     tasks = load_all_tasks()
+    contacts = load_contacts()
 
     overdue = []
     due_today = []
@@ -725,12 +762,15 @@ def cmd_today():
                 rows = grouped[proj][stream]
                 has_start = any(t.get("start_date") for t in rows)
                 has_deps = any(t.get("blocked_by") for t in rows)
+                has_waiting = any(waiting_on(t) for t in rows)
                 headers = ["ID", "Task", "Owner", "Priority"]
                 if has_start:
                     headers.append("Start")
                 headers.append("Due")
                 if has_deps:
                     headers.append("Blocked By")
+                if has_waiting:
+                    headers.append("Waiting On")
                 headers.append("Latest Update")
                 print_table_header(headers)
                 for t in rows:
@@ -740,6 +780,8 @@ def cmd_today():
                     cells.append(fmt_due(t))
                     if has_deps:
                         cells.append(", ".join(t.get("blocked_by") or []) or "—")
+                    if has_waiting:
+                        cells.append(fmt_waiting_on(t, contacts))
                     cells.append(fmt_latest_update(t))
                     print_row(cells)
                 print()
@@ -774,19 +816,27 @@ def cmd_this_week():
     # Open tasks, plus tasks done or cancelled this week
     tasks = [t for t in all_tasks if is_open(t) or in_week(closed_date(t))]
     projects = load_projects()
+    contacts = load_contacts()
 
     def print_week_table(rows: list[dict]):
         has_start = any(t.get("start_date") for t in rows)
+        has_waiting = any(waiting_on(t) for t in rows if is_open(t))
         headers = ["ID", "Task", "Owner", "Priority", "Status"]
         if has_start:
             headers.append("Start")
-        headers += ["Due", "Latest Update"]
+        headers.append("Due")
+        if has_waiting:
+            headers.append("Waiting On")
+        headers.append("Latest Update")
         print_table_header(headers)
         for t in rows:
             cells = [t.get("id") or "???", t["_title"], fmt_owners(t), fmt_priority(t), fmt_status(t)]
             if has_start:
                 cells.append(fmt_start(t))
-            cells += [fmt_due(t), fmt_latest_update(t)]
+            cells.append(fmt_due(t))
+            if has_waiting:
+                cells.append(fmt_waiting_on(t, contacts) if is_open(t) else "—")
+            cells.append(fmt_latest_update(t))
             print_row(cells)
 
     print(f"# 📊 Weekly Dashboard — Week of {monday}")
@@ -948,6 +998,7 @@ def cmd_weekly_report():
     monday, sunday = week_bounds(today)
     tasks = load_all_tasks()
     history = tasks + load_archived_tasks()  # for progress roll-ups
+    contacts = load_contacts()
 
     completed = []
     cancelled = []
@@ -1012,14 +1063,17 @@ def cmd_weekly_report():
     print()
     if in_progress:
         in_progress.sort(key=priority_sort_key)
-        print("| ID | Task | Project | Owner | Priority | Due | Latest Update |")
-        print("|----|------|---------|-------|----------|-----|---------------|")
+        has_waiting = any(waiting_on(t) for t in in_progress)
+        headers = ["ID", "Task", "Project", "Owner", "Priority", "Due"]
+        if has_waiting:
+            headers.append("Waiting On")
+        print_table_header(headers + ["Latest Update"])
         for t in in_progress:
-            tid = t.get("id") or "???"
-            title = t["_title"]
-            proj = project_display_name(t.get("project") or "")
-            owner = fmt_owners(t)
-            print(f"| {tid} | {title} | {proj} | {owner} | {fmt_priority(t)} | {fmt_due(t)} | {fmt_latest_update(t)} |")
+            cells = [t.get("id") or "???", t["_title"], project_display_name(t.get("project") or ""),
+                     fmt_owners(t), fmt_priority(t), fmt_due(t)]
+            if has_waiting:
+                cells.append(fmt_waiting_on(t, contacts))
+            print_row(cells + [fmt_latest_update(t)])
     else:
         print("None")
     print()
@@ -1029,15 +1083,22 @@ def cmd_weekly_report():
     print()
     if blocked:
         blocked.sort(key=priority_sort_key)
-        print("| ID | Task | Project | Owner | Priority | Created | Latest Update |")
-        print("|----|------|---------|-------|----------|---------|---------------|")
+        has_deps = any(t.get("blocked_by") for t in blocked)
+        has_waiting = any(waiting_on(t) for t in blocked)
+        headers = ["ID", "Task", "Project", "Owner", "Priority", "Created"]
+        if has_deps:
+            headers.append("Blocked By")
+        if has_waiting:
+            headers.append("Waiting On")
+        print_table_header(headers + ["Latest Update"])
         for t in blocked:
-            tid = t.get("id") or "???"
-            title = t["_title"]
-            proj = project_display_name(t.get("project") or "")
-            owner = fmt_owners(t)
-            created = t.get("created") or "?"
-            print(f"| {tid} | {title} | {proj} | {owner} | {fmt_priority(t)} | {created} | {fmt_latest_update(t)} |")
+            cells = [t.get("id") or "???", t["_title"], project_display_name(t.get("project") or ""),
+                     fmt_owners(t), fmt_priority(t), t.get("created") or "?"]
+            if has_deps:
+                cells.append(", ".join(t.get("blocked_by") or []) or "—")
+            if has_waiting:
+                cells.append(fmt_waiting_on(t, contacts))
+            print_row(cells + [fmt_latest_update(t)])
     else:
         print("None")
     print()
@@ -1362,18 +1423,21 @@ def cmd_timeline(project_slug: str | None):
 KNOWN_FIELDS = {
     "task": {"id", "type", "project", "stream", "owners", "owner", "completion_mode", "completions",
              "status", "priority", "start_date", "due_date", "created", "completed_date",
-             "cancelled_date", "tags", "blocked_by", "links", "source_meeting"},
+             "cancelled_date", "tags", "blocked_by", "waiting_on", "links", "source_meeting"},
     "project": {"type", "status", "health", "owners", "owner", "summary", "start_date",
                 "target_date", "created", "links"},
     "stream": {"type", "project", "status", "health", "owners", "owner", "summary", "start_date",
                "target_date", "created", "links"},
     "team-member": {"type", "full_name", "first_name", "role", "self"},
-    "meeting": {"type", "date", "area", "project", "stream", "attendees", "tags", "links",
+    "contact": {"type", "full_name", "first_name", "organization", "role", "relationship", "email",
+                "aliases", "tags", "links", "created"},
+    "meeting": {"type", "date", "area", "project", "stream", "attendees", "people", "tags", "links",
                 "source_transcript"},
-    "note": {"type", "date", "area", "project", "stream", "tags", "links"},
+    "note": {"type", "date", "area", "project", "stream", "people", "tags", "links"},
     "area": {"type", "slug", "summary", "created"},
     "index": {"type"},
 }
+SLUG_RE = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 TASK_ID_RE = re.compile(r"^[A-Z][A-Z0-9]*(?:-[A-Z][A-Z0-9]*)?-\d{3,}$")
 DATE_RE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
 
@@ -1510,7 +1574,8 @@ def resolve_data_path(value: str) -> bool:
     return any((base / v).exists() for base in (PROJECT_ROOT, DATA_DIR))
 
 
-def check_owners(path: Path, fm: dict, raw: dict, roster: set[str], report: CheckReport) -> list[str]:
+def check_owners(path: Path, fm: dict, raw: dict, roster: set[str], report: CheckReport,
+                 contacts: dict[str, dict] | None = None) -> list[str]:
     """Validate `owners` (and the legacy `owner` field). Returns the owner names."""
     owners = check_list(path, fm, "owners", report)
     if "owner" in raw:
@@ -1522,8 +1587,18 @@ def check_owners(path: Path, fm: dict, raw: dict, roster: set[str], report: Chec
         if not owners and isinstance(legacy, str) and legacy:
             owners = [legacy]
     by_lower = {name.lower(): name for name in roster}
+    contact_names = {}
+    for slug, c in (contacts or {}).items():
+        for n in (slug, c.get("first_name"), c.get("full_name")):
+            if isinstance(n, str) and n:
+                contact_names.setdefault(n.lower(), slug)
     for name in owners:
         if name in roster:
+            continue
+        if name.lower() not in by_lower and name.lower() in contact_names:
+            report.error(path, f"owner `{name}` is a contact (data/contacts/{contact_names[name.lower()]}.md), "
+                               "not a team member — contacts can't own tasks, projects, or streams. "
+                               "Use `waiting_on` on a task, or add them to data/team/")
             continue
         hint = f" (did you mean `{by_lower[name.lower()]}`?)" if name.lower() in by_lower else ""
         report.error(path, f"owner `{name}` doesn't match any team member's `first_name` in data/team/{hint}")
@@ -1562,7 +1637,57 @@ def check_team(files: list[Path], report: CheckReport) -> dict[str, dict]:
     return team
 
 
-def check_entity(path: Path, fm: dict, raw: dict, roster: set[str], report: CheckReport):
+def check_contacts(files: list[Path], team: dict[str, dict], report: CheckReport) -> dict[str, dict]:
+    contacts: dict[str, dict] = {}
+    by_full_name: dict[str, Path] = {}
+    team_full = {str(m.get("full_name") or "").lower(): first for first, m in team.items() if m.get("full_name")}
+    for path in files:
+        fm, raw = load_checked(path, report, "contact")
+        if fm is None:
+            continue
+        slug = path.stem
+        fm["_file"] = path
+        contacts[slug] = fm
+        if not SLUG_RE.match(slug):
+            report.warn(path, f"file name `{slug}` isn't lowercase-kebab-case (e.g. maria-lopez.md) — "
+                              "contacts are referenced by file name in `waiting_on` and `people`")
+        full = fm.get("full_name")
+        if not full:
+            report.error(path, "missing `full_name`")
+        else:
+            key = str(full).lower()
+            if key in by_full_name:
+                report.warn(path, f"same `full_name` as {rel_path(by_full_name[key])} — duplicate contact?")
+            else:
+                by_full_name[key] = path
+            if key in team_full:
+                report.warn(path, f"`full_name: {full}` matches team member `{team_full[key]}` — "
+                                  "a person should be either a contact or a team member, not both")
+        first = fm.get("first_name")
+        if first and first in team:
+            report.warn(path, f"`first_name: {first}` is also a team member's first name — "
+                              f"\"{first}\" will be read as the team member; refer to this contact by full name")
+        check_list(path, fm, "aliases", report)
+        check_list(path, fm, "tags", report)
+        check_date(path, fm, "created", report)
+        check_links(path, raw, report)
+    return contacts
+
+
+def check_people(path: Path, fm: dict, key: str, contacts: dict[str, dict], report: CheckReport,
+                 error: bool) -> list[str]:
+    """Validate a list of contact slugs (`waiting_on` on tasks, `people` on notes)."""
+    slugs = check_list(path, fm, key, report)
+    missing = [s for s in slugs if s not in contacts]
+    if missing:
+        msg = (f"`{key}` references unknown contact(s): {', '.join(missing)} "
+               "— use the file name of a contact in data/contacts/ (e.g. `maria-lopez`)")
+        (report.error if error else report.warn)(path, msg)
+    return slugs
+
+
+def check_entity(path: Path, fm: dict, raw: dict, roster: set[str], report: CheckReport,
+                 contacts: dict[str, dict] | None = None):
     """Checks shared by project.md and stream.md."""
     status = fm.get("status")
     if not status:
@@ -1577,7 +1702,7 @@ def check_entity(path: Path, fm: dict, raw: dict, roster: set[str], report: Chec
     target = check_date(path, fm, "target_date", report)
     if start and target and start > target:
         report.error(path, f"`start_date` {start} is after `target_date` {target}")
-    check_owners(path, fm, raw, roster, report)
+    check_owners(path, fm, raw, roster, report, contacts)
     check_links(path, raw, report)
     if entity_is_late(fm):
         msg = f"past its `target_date` ({target}) but not completed"
@@ -1587,7 +1712,7 @@ def check_entity(path: Path, fm: dict, raw: dict, roster: set[str], report: Chec
 
 
 def check_task(path: Path, fm: dict, raw: dict, loc: dict, roster: set[str], report: CheckReport,
-               today: date):
+               today: date, contacts: dict[str, dict] | None = None):
     tid = fm.get("id")
     if not tid:
         report.error(path, "missing `id`")
@@ -1663,7 +1788,7 @@ def check_task(path: Path, fm: dict, raw: dict, loc: dict, roster: set[str], rep
     if fm.get("cancelled_date") and status and status != "cancelled":
         report.warn(path, f"has a `cancelled_date` but `status` is `{status}` — only cancelled tasks keep a cancelled_date")
 
-    owners = check_owners(path, fm, raw, roster, report)
+    owners = check_owners(path, fm, raw, roster, report, contacts)
     if mode == "all" and len(owners) > 1:
         comps = fm.get("completions")
         if not isinstance(comps, dict):
@@ -1688,6 +1813,15 @@ def check_task(path: Path, fm: dict, raw: dict, loc: dict, roster: set[str], rep
     blocked_by = check_list(path, fm, "blocked_by", report)
     if tid and tid in blocked_by:
         report.error(path, "`blocked_by` lists the task itself")
+    contacts = contacts or {}
+    waiting = check_list(path, fm, "waiting_on", report)
+    for name in [s for s in waiting if s not in contacts]:
+        if name in roster:
+            report.error(path, f"`waiting_on` lists team member `{name}` — `waiting_on` is for contacts; "
+                               "for a teammate's work, use `blocked_by` with their task's ID")
+        else:
+            report.error(path, f"`waiting_on` references unknown contact `{name}` — use the file name "
+                               "of a contact in data/contacts/ (e.g. `maria-lopez`)")
     check_list(path, fm, "tags", report)
     check_links(path, raw, report)
     source = fm.get("source_meeting")
@@ -1794,7 +1928,8 @@ def check_task_graph(tasks: list[dict], projects: dict, streams: dict, report: C
                 break
 
 
-def check_note(path: Path, loc: dict, projects: dict, streams: dict, areas: set[str], report: CheckReport):
+def check_note(path: Path, loc: dict, projects: dict, streams: dict, areas: set[str], report: CheckReport,
+               contacts: dict[str, dict] | None = None):
     fm, raw = load_checked(path, report, None, required=False)
     if fm is None:
         return
@@ -1820,6 +1955,7 @@ def check_note(path: Path, loc: dict, projects: dict, streams: dict, areas: set[
     if loc.get("area") and area != loc["area"]:
         report.warn(path, f"`area: {area or '(empty)'}` doesn't match its folder (`{loc['area']}`)")
     check_list(path, fm, "attendees", report)
+    check_people(path, fm, "people", contacts or {}, report, error=False)
     check_list(path, fm, "tags", report)
     check_links(path, raw, report)
     source = fm.get("source_transcript")
@@ -1857,6 +1993,8 @@ def classify_data_file(path: Path) -> tuple[str, dict]:
     top = parts[0]
     if top == "team" and n == 2:
         return "team", {}
+    if top == "contacts" and n == 2:
+        return "contact", {}
     if top == "tasks":
         return "task", {"project": None, "stream": None, "archived": False}
     if top == "archive":
@@ -1945,6 +2083,7 @@ def cmd_check() -> int:
 
     team = check_team([p for p, _ in buckets["team"]], report)
     roster = set(team)
+    contacts = check_contacts([p for p, _ in buckets["contact"]], team, report)
 
     # Folder structure: every project/stream/area folder needs its definition file
     project_dirs = subdirs(DATA_DIR / "projects")
@@ -1966,7 +2105,7 @@ def cmd_check() -> int:
             continue
         fm["_file"] = path
         projects[loc["project"]] = fm
-        guarded(path, check_entity, path, fm, raw, roster, report)
+        guarded(path, check_entity, path, fm, raw, roster, report, contacts)
 
     streams: dict[tuple[str, str], dict] = {}
     for path, loc in buckets["stream"]:
@@ -1975,7 +2114,7 @@ def cmd_check() -> int:
             continue
         fm["_file"] = path
         streams[(loc["project"], loc["stream"])] = fm
-        guarded(path, check_entity, path, fm, raw, roster, report)
+        guarded(path, check_entity, path, fm, raw, roster, report, contacts)
         if not fm.get("project"):
             report.warn(path, f"missing `project: {loc['project']}`")
         elif fm.get("project") != loc["project"]:
@@ -1994,7 +2133,7 @@ def cmd_check() -> int:
         fm["_file"] = path
         fm["_archived"] = loc["archived"]
         tasks.append(fm)
-        guarded(path, check_task, path, fm, raw, loc, roster, report, today)
+        guarded(path, check_task, path, fm, raw, loc, roster, report, today, contacts)
     try:
         check_task_graph(tasks, projects, streams, report)
     except Exception as e:
@@ -2006,7 +2145,7 @@ def cmd_check() -> int:
         if fm and fm.get("slug") and fm["slug"] != loc["area"]:
             report.warn(path, f"`slug: {fm['slug']}` doesn't match its folder name `{loc['area']}`")
     for path, loc in buckets["note"]:
-        guarded(path, check_note, path, loc, projects, streams, area_names, report)
+        guarded(path, check_note, path, loc, projects, streams, area_names, report, contacts)
     for path, _ in buckets["other"]:
         if parse_front_matter(path).get("type") == "task":
             report.error(path, "task file outside a tasks/ folder — dashboards won't see it")
@@ -2015,7 +2154,8 @@ def cmd_check() -> int:
     archived = sum(1 for t in tasks if t["_archived"])
     print_check_report(report, [
         ("projects", len(projects)), ("streams", len(streams)), ("tasks", len(tasks) - archived),
-        ("archived tasks", archived), ("team members", len(team)), ("notes", len(buckets["note"])),
+        ("archived tasks", archived), ("team members", len(team)), ("contacts", len(contacts)),
+        ("notes", len(buckets["note"])),
     ])
     return 1 if report.errors else 0
 
@@ -2102,6 +2242,7 @@ def main():
         print("  │   └── _index.md", file=sys.stderr)
         print("  ├── tasks/", file=sys.stderr)
         print("  ├── team/", file=sys.stderr)
+        print("  ├── contacts/", file=sys.stderr)
         print("  ├── meetings/", file=sys.stderr)
         print("  │   ├── transcripts/", file=sys.stderr)
         print("  │   ├── notes/", file=sys.stderr)

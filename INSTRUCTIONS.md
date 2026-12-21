@@ -12,11 +12,12 @@ A complete guide to using your markdown-based project management system. Covers 
 4. [Managing Streams](#managing-streams)
 5. [Managing Tasks](#managing-tasks)
 6. [Managing Team Members](#managing-team-members)
-7. [Meeting Areas](#meeting-areas)
-8. [Meeting Processing](#meeting-processing)
-9. [Dashboards & Reports](#dashboards--reports)
-10. [Day-to-Day Workflows](#day-to-day-workflows)
-11. [File Reference](#file-reference)
+7. [Managing Contacts](#managing-contacts)
+8. [Meeting Areas](#meeting-areas)
+9. [Meeting Processing](#meeting-processing)
+10. [Dashboards & Reports](#dashboards--reports)
+11. [Day-to-Day Workflows](#day-to-day-workflows)
+12. [File Reference](#file-reference)
 
 ---
 
@@ -37,7 +38,7 @@ All user data lives in the `data/` subdirectory. If it doesn't exist yet, any wr
 
 To set it up manually:
 ```
-mkdir -p data/projects data/team data/meetings/transcripts data/meetings/notes data/reports
+mkdir -p data/projects data/team data/contacts data/meetings/transcripts data/meetings/notes data/reports
 ```
 
 **Privacy options:**
@@ -108,7 +109,8 @@ Provide a file path to a `.vtt` transcript or `.md` meeting notes:
 
 The command will:
 - Parse the content and generate structured meeting notes
-- Identify attendees (team vs. external)
+- Identify attendees (team vs. external), and match external people to your contacts
+- Offer to add people it doesn't recognize as contacts (only with your approval)
 - Create task files for every team member action item
 - Append update notes to any projects, streams, or existing tasks that were discussed (see [Cross-reference updates](#cross-reference-updates))
 - List external attendees' action items in the notes only (no task files)
@@ -479,6 +481,21 @@ You can also set dependencies via commands:
 "Create a task to deploy frontend, after ALPHA-BE-002"
 ```
 
+### Waiting on someone outside the team
+
+When a task can't move until a client, vendor, or other contact delivers something, list them in `waiting_on` by their contact slug (the file name in `data/contacts/`):
+```yaml
+waiting_on: [maria-lopez]
+```
+
+Or via commands:
+```
+"ALPHA-002 is waiting on Maria from Acme"
+"Got the spec from Maria for ALPHA-002"      # removes her from waiting_on and logs an update
+```
+
+`waiting_on` is for contacts only — if you're waiting on a teammate, use `blocked_by` with their task ID. Like `blocked_by`, it doesn't change the task's `status` by itself. Dashboards add a **Waiting On** column showing the contact's name and organization.
+
 ### Unblocking a task
 
 Change status back to the appropriate value:
@@ -642,6 +659,56 @@ Your own team file is essential — it enables self-assignment in commands ("me"
 
 ---
 
+## Managing Contacts
+
+Contacts are people you work with who aren't on your team — clients, vendors, partners, stakeholders, colleagues from other teams. plainpm keeps what you know about them and what you're waiting on from them, but **never tracks their work**: contacts can't own tasks, projects, or streams, and don't appear in `/my-team`.
+
+### Adding a contact
+
+Usually you don't need to: `/process-meeting` and `/new-note` spot people who aren't on your team or in your contacts and offer to add them. You can also ask directly ("add Maria López, CTO at Acme, as a contact") or create the file yourself from `templates/contact.md`.
+
+`data/contacts/maria-lopez.md`:
+```yaml
+---
+type: contact
+full_name: Maria López
+first_name: Maria
+organization: Acme Corp
+role: CTO
+relationship: client
+email:
+aliases: [Mari]
+tags: []
+links: []
+created: 2026-12-21
+---
+
+## Notes
+
+- Prefers a short written summary before calls.
+- 2026-12-21: First met in [Acme kickoff](../meetings/notes/2026/12/2026-12-21-acme-kickoff.md).
+```
+
+- **The file name is the contact's slug** (`maria-lopez`), and it's how tasks and notes refer to them. Use lowercase-kebab-case of the full name.
+- `relationship` is freeform; suggested values are `client`, `vendor`, `partner`, `stakeholder`, `colleague`, `other`.
+- `aliases` helps the agent recognize the person in transcripts (nicknames, alternative spellings).
+- `## Notes` is yours — background, preferences, anything worth remembering. The agent only adds to it with your approval.
+
+### Where contacts appear
+
+- **Tasks**: `waiting_on: [maria-lopez]` — see [Waiting on someone outside the team](#waiting-on-someone-outside-the-team).
+- **Meeting notes and notes**: `people: [maria-lopez]` lists the contacts who attended or were discussed. The free-text `attendees` list stays as it is.
+
+### When a contact joins your team
+
+Create their file in `data/team/`, delete the contact file, and replace any `waiting_on` entries for them with a `blocked_by` task or just remove them. `/check` lists any references left behind.
+
+### Privacy
+
+Contact files hold information about real people. They live in `data/`, which is gitignored by default — keep it that way, and record only what you actually need.
+
+---
+
 ## Meeting Areas
 
 Meeting areas let you group recurring meetings that aren't tied to a specific project — for example, team syncs, partner engagements, 1:1s, all-hands sessions, or vendor calls. Each area is just a folder with an `area.md` definition file. Adding a new area never requires creating a project.
@@ -762,7 +829,7 @@ The agent will scan the area's notes folder and answer.
 3. The agent will:
    - Parse the transcript
    - Generate structured notes
-   - Identify team members vs. external attendees
+   - Identify team members vs. external attendees, match external people to contacts, and offer to add new ones
    - Create task files for team members' action items (in the current year subfolder)
    - Save notes to `data/meetings/notes/YYYY/MM/` or `data/projects/<slug>/meetings/YYYY/MM/`
 4. Review the output and confirm
@@ -1012,6 +1079,7 @@ plainpm/
 │   │           └── notes/
 │   │               └── YYYY/MM/     # Area meeting notes by year/month
 │   ├── team/                        # One .md per team member
+│   ├── contacts/                    # One .md per contact (people outside the team)
 │   ├── archive/                     # Archived closed tasks
 │   │   └── <project-slug>/YYYY/     # (_standalone/ for standalone tasks)
 │   └── reports/                     # Dashboard snapshots

@@ -72,7 +72,7 @@ Optional: a project name or slug. If not provided, show summary for all projects
 ...
 
 ## Blockers & Risks
-[Blocked tasks with details; overdue tasks; late streams/project; any late entity still marked on-track]
+[Blocked tasks with details; open tasks waiting on contacts (`waiting_on` — name each contact with organization from `data/contacts/<slug>.md`); overdue tasks; late streams/project; any late entity still marked on-track]
 
 ## Recent Completions
 [Tasks marked done in the last 7 days]

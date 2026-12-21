@@ -25,6 +25,7 @@ data/
 │   └── _index.md
 ├── tasks/
 ├── team/
+├── contacts/
 ├── meetings/
 │   ├── transcripts/
 │   ├── notes/
@@ -40,7 +41,7 @@ Then inform the user:
 ### Step 1 — Read conventions and context
 
 1. Read `CLAUDE.md` for conventions (ID format, priority values, statuses, file locations).
-2. Read `data/team/*.md` files to match owner names (use `first_name` for matching).
+2. Read `data/team/*.md` files to match owner names (use `first_name` for matching), and `data/contacts/*.md` (if it exists) to recognize contacts.
 3. Read `data/projects/_index.md` to identify existing projects.
 
 ### Parse from the input:
@@ -50,6 +51,7 @@ Then inform the user:
   - If multiple owners are given, ask: "Should this task be done when any one person completes it (`any`), or does each person need to complete it independently (`all`)?" — unless the user already specified.
   - Use the `owners` array in the task front matter (e.g., `owners: [Alice, Bob]`). Single-owner tasks are expressed as a one-element array: `owners: [Alice]`.
   - Set `completion_mode: any` or `completion_mode: all` accordingly. Default is `any`.
+  - **Contacts can't own tasks.** If the named owner is a contact (or an external person), say so and offer: assign it to a team member and set `waiting_on` to the contact, or add the person to `data/team/` if they've joined the team.
 - **Project**: match to existing project; if unclear or new, ask. If the task doesn't belong to any project (e.g., from an area meeting or a personal to-do), it's a **standalone task** — leave project empty.
 - **Stream**: match to existing stream within the project; if unclear, ask. Leave empty for project-level or standalone tasks.
 - **Priority**: default `medium` unless specified
@@ -57,6 +59,7 @@ Then inform the user:
 - **Start date**: only if the user says when work begins ("starting Monday", "from March 1", "kick off next week"). Same date parsing; format as YYYY-MM-DD. Leave empty if not mentioned. It must not be after the due date — if it would be, ask.
 - **Tags**: extract if mentioned, otherwise leave empty
 - **Blocked by**: if the user mentions dependencies (e.g., "after ALPHA-BE-001", "depends on ALPHA-002", "blocked by ALPHA-001"), add those IDs to the `blocked_by` array. Verify referenced IDs exist.
+- **Waiting on**: if the task depends on someone outside the team ("once Maria sends the spec", "waiting on the vendor"), add the contact's slug to `waiting_on` (e.g. `waiting_on: [maria-lopez]`). Match by `full_name`, `first_name`, or `aliases`; if several contacts match, ask. If the person isn't a contact yet, offer to create a contact stub from `templates/contact.md` (see **Contacts** in `CLAUDE.md`). A teammate's work is a `blocked_by` task ID, not `waiting_on`.
 
 ### Generate the task:
 
@@ -85,7 +88,7 @@ Then inform the user:
 
 8. Show the user the created task with its full details and file path.
 
-9. **Validate**: run `python scripts/dashboard.py check`. If it reports errors or warnings in any file you created or changed (the task, and any new project, stream, or `_index.md` entry), fix them before finishing (ask the user when a fix needs a decision). Don't touch other files — if the check reports issues elsewhere, just mention how many and suggest `/check`.
+9. **Validate**: run `python scripts/dashboard.py check`. If it reports errors or warnings in any file you created or changed (the task, and any new project, stream, contact, or `_index.md` entry), fix them before finishing (ask the user when a fix needs a decision). Don't touch other files — if the check reports issues elsewhere, just mention how many and suggest `/check`.
 
 ### If anything is ambiguous:
 - Ask the user to clarify before creating the file

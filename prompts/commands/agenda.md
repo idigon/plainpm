@@ -59,8 +59,9 @@ Organize into the following sections:
    - Unresolved risks or open questions carried forward
    - List the meetings reviewed (date and title) under the heading, and tag each item with the date of the meeting it came from.
 
-2. **Blockers** — all tasks with `status: blocked`
+2. **Blockers** — all tasks with `status: blocked`, plus open tasks with a non-empty `waiting_on`
    - These need discussion to unblock. Include any update notes that explain the blocker.
+   - For `waiting_on`, name who it's waiting on, with organization, from `data/contacts/<slug>.md` (e.g. "waiting on Maria López (Acme)") — if that person attends this meeting, it's the moment to ask.
 
 3. **Overdue** — tasks with `due_date` before today and `status` not `done` or `cancelled`
    - These need a status check. How far overdue? Still relevant?

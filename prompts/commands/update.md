@@ -11,6 +11,8 @@ The user will describe changes in plain language:
 - "Add tag 'urgent' to ALPHA-BE-001 and ALPHA-002"
 - "ALPHA-BE-001: blocked — waiting on API credentials"
 - "ALPHA-BE-003 is blocked by ALPHA-BE-001"
+- "ALPHA-002 is waiting on Maria from Acme" (task waits on a contact)
+- "Got the spec from Maria for ALPHA-002" (contact delivered — clear `waiting_on`)
 - "Remove dependency on ALPHA-001 from ALPHA-BE-003"
 - "Cancel ALPHA-002 — client dropped the feature" (task cancelled)
 - "ALPHA-BE-004 starts next Monday" (task start date)
@@ -25,7 +27,7 @@ The user will describe changes in plain language:
 ### Step 1 — Read conventions and context
 
 1. Read `CLAUDE.md` for conventions (statuses, priorities, date format, file locations).
-2. Read `data/team/*.md` files to match owner names (use `first_name` for matching).
+2. Read `data/team/*.md` files to match owner names (use `first_name` for matching), and `data/contacts/*.md` (if it exists) to match contacts.
 
 ### Step 2 — Parse input
 
@@ -46,6 +48,7 @@ Supported fields for **tasks**:
 - `start_date`: when work is planned to begin; same date parsing as `due_date`. If the task has both, `start_date` must not be after `due_date` — if it would be, ask the user which date to change.
 - `tags`: append new tags to existing list (do not remove existing tags)
 - `blocked_by`: add or remove task IDs from the dependency list. Verify referenced IDs exist before adding. When removing, also check if this resolves all dependencies and suggest unblocking.
+- `waiting_on`: add or remove contact slugs (people outside the team the task is waiting on). Match the named person to a contact by `full_name`, `first_name`, or `aliases`; if several match, ask; if none does, offer to create a contact stub from `templates/contact.md`. Never put a team member here — a teammate's work is a `blocked_by` task ID. When the user says the contact delivered, remove them and add an update note (e.g. `Received API spec from Maria López`). If that empties `waiting_on` and `blocked_by` has no open tasks while the status is `blocked`, suggest unblocking.
 - **Update note**: if the user provides context (e.g., "blocked — waiting on X"), add it under `### Updates`
 
 Supported fields for **projects** and **streams**:
@@ -63,7 +66,7 @@ Supported fields for **projects** and **streams**:
 2. **If not found**: tell the user the task ID was not found and skip it.
 3. **If found**:
    - Apply the requested changes to the YAML front matter
-   - If reassigning `owners`, verify each name matches a team member in `data/team/*.md`. If any name doesn't match, ask the user.
+   - If reassigning `owners`, verify each name matches a team member in `data/team/*.md`. If any name doesn't match, ask the user. If the name is a contact, explain that contacts can't own tasks and offer `waiting_on` instead.
    - If changing `status` to `done`, also set `completed_date` to today's date (YYYY-MM-DD)
    - If changing `status` to `cancelled`:
      - Set `cancelled_date` to today's date (YYYY-MM-DD). Leave `completed_date` empty.

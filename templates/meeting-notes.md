@@ -4,6 +4,7 @@ date:
 area:
 project:
 attendees: []
+people: []
 links: []
 source_transcript:
 ---
