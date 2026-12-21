@@ -1,15 +1,24 @@
 # /agenda — Generate Meeting Agenda from Open Tasks
 
-You are a project management assistant. Generate a structured meeting agenda based on current task data.
+You are a project management assistant. Generate a structured meeting agenda based on current task data and the most recent meeting notes.
 
 ## Arguments
 
-The user may optionally specify a project:
+The user may optionally specify a project, and how many past meetings to review:
 - "Generate agenda for project-alpha"
 - "Meeting agenda"
 - "Agenda for project-beta"
+- "Agenda for project-alpha, last 5 meetings"
+- "Agenda for project-alpha, only the last meeting"
+- "Agenda for project-alpha, meetings since Monday"
 
 If no project is specified, generate an agenda across all projects.
+
+**Meeting window** — how many past meetings feed the "Follow-up from Recent Meetings" section:
+- **Default: the last 3 meetings** within scope. Hot projects can have several meetings a week (or a day), so one meeting rarely tells the whole story.
+- **A count** ("last 5 meetings", "only the last meeting", "last 2") replaces the default.
+- **A time range** ("meetings since Monday", "meetings this week", "last 10 days") replaces the count: use every meeting in that range. Resolve relative dates against today.
+- If fewer meetings exist than asked for, use the ones there are and say so in the section heading (e.g., "last 2 of 3 requested").
 
 ## Instructions
 
@@ -23,30 +32,32 @@ Run `python scripts/dashboard.py today` to get a snapshot of current task state.
 
 If a project was specified, scope to only that project's tasks. Otherwise, include all projects.
 
-### Step 3 — Review last meeting notes
+### Step 3 — Review recent meeting notes
 
-Find the most recent meeting notes related to the scope:
+Find the meeting notes related to the scope. Only files with `type: meeting` in front matter count as meetings — skip `type: note`.
 
-- **Project-scoped agenda**: scan `data/projects/<slug>/meetings/**/*.md` for the latest note(s). Also check `data/meetings/notes/**/*.md` for general notes that reference the project.
-- **All-projects agenda**: scan `data/meetings/notes/**/*.md` and `data/projects/*/meetings/**/*.md` for the most recent notes across all projects.
+- **Project-scoped agenda**: scan `data/projects/<slug>/meetings/**/*.md`. Also check `data/meetings/notes/**/*.md` and `data/meetings/areas/*/notes/**/*.md` for meetings whose `project` field is the slug, or whose content clearly discusses the project.
+- **All-projects agenda**: scan `data/meetings/notes/**/*.md`, `data/meetings/areas/*/notes/**/*.md`, and `data/projects/*/meetings/**/*.md`.
 
-Sort by date (newest first) and read the **last 1–2 notes** within scope. Extract the following:
+Sort by the `date` field, newest first (use the `YYYY-MM-DD` file name prefix when `date` is empty; for several meetings on the same day, keep them all and order by file name). Select the meetings in the **meeting window** (see Arguments — default: the last 3). Read all of them and extract:
 
-1. **Open action items** — any action items from the last meeting that are not yet resolved (cross-reference with current task statuses).
-2. **Key decisions** — decisions made in the last meeting that may need follow-up or revisiting.
-3. **Risks & open questions** — unresolved risks or questions that should be carried forward.
+1. **Open action items** — action items that are not yet resolved (cross-reference with current task statuses). List each item once, even if it came up in several meetings; note the meeting where it was first raised and its current state.
+2. **Key decisions** — decisions that may need follow-up or revisiting. If a later meeting changed or reversed an earlier decision, show only the latest version and note what it replaced.
+3. **Risks & open questions** — unresolved risks or questions to carry forward. Drop any that a later meeting in the window answered.
 
-These will feed into a new "Follow-up from Last Meeting" section in the agenda output.
+These feed the "Follow-up from Recent Meetings" section of the agenda.
+
+If no meetings exist in scope, keep the section and write "No meeting notes found for this scope."
 
 ### Step 4 — Build agenda sections
 
 Organize into the following sections:
 
-1. **Follow-up from Last Meeting** — items extracted in Step 3:
+1. **Follow-up from Recent Meetings** — items extracted in Step 3:
    - Open action items not yet completed
    - Decisions that need revisiting or confirmation
    - Unresolved risks or open questions carried forward
-   - Include the date and title of the referenced meeting note(s) for context.
+   - List the meetings reviewed (date and title) under the heading, and tag each item with the date of the meeting it came from.
 
 2. **Blockers** — all tasks with `status: blocked`
    - These need discussion to unblock. Include any update notes that explain the blocker.
@@ -84,17 +95,19 @@ Example format:
 
 ---
 
-## Follow-up from Last Meeting (2026-02-18 — "R&D Weekly Sync")
+## Follow-up from Recent Meetings (last 3)
+
+Reviewed: 2026-02-24 — "Alpha Standup" · 2026-02-20 — "Architecture Review" · 2026-02-18 — "R&D Weekly Sync"
 
 - **Open action items**:
-  - Ana: Finalize API spec draft — still in progress (ALPHA-BE-003)
-  - Carlos: Share deployment timeline — not yet done
+  - Ana: Finalize API spec draft — still in progress (ALPHA-BE-003) _(02-18)_
+  - Carlos: Share deployment timeline — not yet done, raised again _(02-18, 02-24)_
 
 - **Decisions to revisit**:
-  - Agreed to use Redis for caching — confirm implementation status
+  - Use Redis for caching (replaced the in-memory cache agreed on 02-18) — confirm implementation status _(02-20)_
 
 - **Open questions**:
-  - Vendor contract renewal timeline still unclear
+  - Vendor contract renewal timeline still unclear _(02-24)_
 
 ---
 

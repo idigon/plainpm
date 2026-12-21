@@ -27,7 +27,7 @@ Works for **individual contributors** tracking their own tasks and for **team le
 | status | Project status report (one project or portfolio-wide) with health, progress, and a Gantt timeline |
 | done | Mark task(s) as done with one command |
 | update | Batch update tasks, projects, and streams from natural language — including cancelling tasks and setting health/dates |
-| agenda | Generate a meeting agenda from open tasks |
+| agenda | Generate a meeting agenda from open tasks and the last few meetings (default 3, adjustable) |
 | archive | Archive closed (done or cancelled) tasks older than N days to `data/archive/` |
 | check | Validate every data file and propose fixes — catches silent breakage before it hits a dashboard |
 
